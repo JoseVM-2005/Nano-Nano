@@ -31,7 +31,7 @@ DT_FRAME = 1 / (FPS * SLOWDOWN)          # real time per frame (s)
 # Layout and appearance
 N_LANES = 11
 WINDOW = 40       # visible columns
-RADIUS = 0.30     # skyrmion radius (m_z = 0), in bit spacings
+RADIUS = 0.40     # skyrmion radius (m_z = 0), in bit spacings
 WALL = 0.10       # domain wall width, in bit spacings
 PIX = 20          # colour pixels per bit spacing
 ARROWS = 5        # arrows per bit spacing
