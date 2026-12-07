@@ -39,7 +39,7 @@ SCALE = 2                  # each font pixel becomes SCALE x SCALE write attempt
 N_LANES = 7 * SCALE + 4
 WINDOW = 70                # visible columns
 HEAD = WINDOW - 3.0        # x position of the write head
-RADIUS = 0.19              # skyrmion radius (m_z = 0), in bit spacings
+RADIUS = 0.4              # skyrmion radius (m_z = 0), in bit spacings
 WALL = 0.07                # domain wall width, in bit spacings
 PIX = 16                   # colour pixels per bit spacing
 ARROWS = 4                 # arrows per bit spacing
