@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skyrmion maze</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e6e9e7,#171d1f);--ink:light-dark(#172326,#dce5e3);--line:light-dark(#aab5b2,#3b494c);--hot:light-dark(#b2392b,#ff8a70)}
+body{margin:0;padding:20px;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif;display:flex;gap:24px;flex-wrap:wrap;justify-content:center;align-items:flex-start}
+#stage{position:relative;width:min(92vw,90vh);aspect-ratio:1/1;flex:none}
+canvas{position:absolute;inset:0;width:100%;height:100%}#gpu,#hud{inset:5%;width:90%;height:90%}
+#hud{touch-action:none;cursor:crosshair}
+aside{width:300px;position:relative}h1{font:600 28px Georgia,serif;margin:0 0 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.info-wrap{position:relative;display:inline-flex;align-items:center;vertical-align:baseline}
+.info-btn{font:600 12px/1 system-ui,sans-serif;width:20px;height:20px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--ink);padding:0;margin:0 2px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+h1 .info-btn{width:22px;height:22px;font-size:13px;margin:0}
+.info-btn:hover,.info-btn:focus-visible{border-color:var(--hot);color:var(--hot);outline:none}
+.info-pop{position:fixed;top:auto;left:auto;z-index:20;width:276px;max-width:calc(100vw - 32px);padding:10px 12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:13px/1.45 "Segoe UI",system-ui,sans-serif;font-weight:400;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.info-pop[hidden]{display:none}
+.status{display:flex;align-items:baseline;gap:10px;min-height:1.5em;margin-top:8px}
+#msg{color:var(--hot);font-weight:600;margin:0}
+#msg .help{display:block;margin-top:4px;color:var(--ink);font-weight:400;font-size:12.5px}
+#reset{margin:0;padding:0;border:none;text-decoration:underline;color:var(--hot)}
+#msg a{color:inherit;text-decoration:underline}
+label{display:grid;grid-template-columns:1fr auto;margin-top:8px}label[hidden]{display:none}input[type=range]{grid-column:1/3;accent-color:var(--hot)}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);padding:5px 10px;margin:8px 4px 0 0;cursor:pointer}
+output{font-variant-numeric:tabular-nums}
+.tuned-row{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;opacity:.85}
+/* Centered victory banner shown once the castle gate finishes lifting */
+#win-banner{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(15,23,26,.52);backdrop-filter:blur(2px)}
+#win-banner[hidden]{display:none}
+.win-card{max-width:min(82vw,420px);padding:24px 28px;border:2px solid #f2c14e;background:var(--bg);color:var(--ink);text-align:center;box-shadow:0 14px 36px rgba(0,0,0,.4)}
+.win-card h2{font:600 24px Georgia,serif;margin:0 0 10px;color:var(--hot)}
+.win-card p{margin:0 0 16px;font-size:15px}
+.win-card button{margin:0;padding:7px 16px;border-color:var(--hot);background:var(--hot);color:#fff;font-weight:600}
+</style></head><body>
+<div id="stage">
+  <canvas id="castle" width="1000" height="1000"></canvas>
+  <canvas id="gpu" width="888" height="888"></canvas>
+  <canvas id="hud" width="888" height="888"></canvas>
+  <div id="win-banner" role="dialog" aria-live="polite" aria-label="Victory" hidden>
+    <div class="win-card">
+      <h2>Victory!</h2>
+      <p>Congratulations! You rescued Nano Knight!</p>
+      <button id="win-restart" type="button">Play again</button>
+    </div>
+  </div>
+</div>
+<aside>
+<h1>Skyrmion<span class="info-wrap"><button class="info-btn" type="button" aria-expanded="false" aria-controls="skyrmion-pop" aria-label="What is a skyrmion?">i</button><span class="info-pop" id="skyrmion-pop" role="tooltip" hidden>A skyrmion is a tiny, topologically twisted whirl of electron spins in a magnetic film. Because the spins wrap around all directions once, it behaves like a stable particle that is hard to untwist without destroying it.</span></span> maze</h1>
+<div>Hold arrows or WASD, or drag on the maze, to drive current. The skyrmion moves<span class="info-wrap"><button class="info-btn" type="button" aria-expanded="false" aria-controls="physics-pop" aria-label="How the skyrmion physics works">i</button><span class="info-pop" id="physics-pop" role="tooltip" hidden><b>What moves it:</b> current in a metal layer under the maze pushes spins into the magnet, which drives the skyrmion (spin-orbit torque).<br><br><b>Why it drifts sideways:</b> its twisted shape deflects it, a bit like a spinning ball curving in the air (skyrmion Hall effect).<br><br><b>Walls:</b> the magnet's edges push it away. Push back hard and it gets squeezed. Different shades are different anisotropy regions.<br><br>Your graphics card solves the equation of magnetization motion (Landau–Lifshitz–Gilbert) live.</span></span> at an angle to it (Hall effect). Warmer colors indicate higher anisotropy regions. Guide Princess Spin to the castle cell to free Nano Knight, and don’t let King Skyrmion catch her.</div>
+<div class="status"><p id="msg">Starting…</p><button id="reset" type="button">Restart</button></div>
+<div id="stats"></div>
+<div id="sliders"></div>
+<div class="tuned-row">Difficulty references<span class="info-wrap"><button class="info-btn" type="button" aria-expanded="false" aria-controls="refs-pop" aria-label="Show difficulty reference values">i</button><span class="info-pop" id="refs-pop" role="tooltip" hidden><b>Difficulty references:</b><br><b>Easy:</b><br>Narrow passage width: 60nm<br>Steps per frame: 250<br>Chase speed: 5 m/s<br><b>Medium:</b><br>Narrow passage width: 56nm<br>Steps per frame: 250<br>Chase speed: 10 m/s<br><b>Hard:</b><br>Narrow passage width: 48nm<br>Steps per frame: 300<br>Chase speed: 25 m/s</span></span></div>
+<div class="tuned-row">Tip:<span class="info-wrap"><button class="info-btn" type="button" aria-expanded="false" aria-controls="tip-pop" aria-label="Show tip">i</button><span class="info-pop" id="tip-pop" role="tooltip" hidden><b>Current J:</b><br>3.2 (10¹¹ A/m²)<br><b>Out of plane Bz reference:</b><br>Blue Anisotropy (-1): 40–90 mT<br>Yellow Anisotropy (1): 10–30 mT</span></span></div>
+<label>Open box (no walls) <input type="checkbox" id="box"></label>
+<span id="dev"><button id="mx">Download mumax3 test</button><button id="rec">Record comparison run</button><button id="walls">Run edge tests</button><button id="copy">Copy settings</button></span>
+</aside>
+<script type="module">
+// DOM lookup helper & simulation grid constants (C = cells per maze unit, DX = 4 nm, DT = 0.2 ps)
+const $=id=>document.getElementById(id);
+const C=22,N=10*C+2,DX=4e-9,DT=2e-13,CELLS=N*N;
+
+// Physics and gameplay parameters: [label, defaultValue, min, max, step, scaleToSI]
+const P={J:['Current J (10¹¹ A/m²)',1.5,0,4,.1,1e11],th:['Spin Hall angle',.3,.05,.5,.01,1],
+al:['Damping α',.3,.1,.8,.01,1],D:['DMI (mJ/m²)',3.4,2.8,3.7,.05,1e-3],A:['Exchange A (pJ/m)',15,10,20,.5,1e-12],
+Ms:['Ms (kA/m)',580,450,700,10,1e3],Ku:['Anisotropy Ku (MJ/m³)',.8,.6,1.1,.01,1e6],t:['Film thickness (nm)',.6,.4,1.5,.1,1e-9],
+Bz:['Out-of-plane field (mT)',0,-150,150,5,1e-3],rot:['Contact rotation (°)',0,-180,180,5,1],spf:['Steps per frame (suggested >300)',150,10,500,10,1],chase:['King Skyrmion speed (m/s)',15,0,20,1,1],
+dK:['Quadrant Ku contrast (MJ/m³) ↻',.03,0,.05,.005,1e6],gap:['Narrow gap (nm) ↻',48,40,80,8,1],
+spikes:['Number of spikes ↻',12,0,30,1,1],len:['Spike length (nm) ↻',32,16,40,4,1],seed:['Spike layout ↻',1,1,50,1,1],level:['Difficulty',2,1,3,1,1]};
+
+// Tuned baseline; J and Bz are zeroed at startup so the player drives them manually
+const TUNED={"J":3.5,"th":0.15,"al":0.15,"D":3.4,"A":15,"Ms":600,"Ku":0.82,"t":0.6,"Bz":15,"rot":0,"spf":350,"dK":0.05,"gap":52,"spikes":15,"len":28,"seed":46};
+const SHOWN=['J','Bz','level']; // null shows all sliders; append ?dev to URL to reveal dev controls
+const DEV=!SHOWN||new URLSearchParams(location.search).has('dev');
+for(const k in TUNED)P[k][1]=TUNED[k];
+P.J[1]=0;
+P.Bz[1]=0;
+const v=k=>P[k][1]*P[k][5];
+const Keff=()=>v('Ku')-2e-7*Math.PI*v('Ms')**2;
+
+// Build slider rows keyed in a Map so adding/hiding popups never breaks widget(k) lookups
+const widgets=new Map();
+for(const k in P){const [n,val,a,b,s]=P[k];const l=document.createElement('label');
+l.dataset.key=k;
+l.innerHTML=`${n}<output>${val}</output><input type="range" min="${a}" max="${b}" step="${s}" value="${val}">`;
+const inp=l.querySelector('input'),out=l.querySelector('output');
+inp.oninput=e=>{P[k][1]=+e.target.value;out.value=e.target.value};
+l.hidden=!DEV&&!(Array.isArray(SHOWN)&&SHOWN.includes(k));widgets.set(k,l);$('sliders').append(l)}
+if(!DEV){$('dev').hidden=true;$('box').parentElement.style.display='none'}
+
+// Difficulty presets: narrow gap (nm), chaser speed (m/s), steps per frame
+const LEVELS=[{name:'Easy',gap:60,chase:5,spf:250},
+ {name:'Medium',gap:56,chase:10,spf:250},
+ {name:'Hard',gap:48,chase:25,spf:300}];
+const widget=k=>widgets.get(k);
+function setLevel(){const preset=LEVELS[P.level[1]-1];
+ for(const k of ['gap','chase','spf']){P[k][1]=preset[k];const w=widget(k);w.querySelector('input').value=w.querySelector('output').value=preset[k]}
+ widget('level').querySelector('output').value=preset.name}
+widget('level').querySelector('input').oninput=e=>{P.level[1]=+e.target.value;setLevel();$('reset').click()};
+setLevel();
+
+// Info popover positioning, toggle, outside-click, and Escape handling
+const infoWraps=[...document.querySelectorAll('.info-wrap')].map(wrap=>({
+ wrap,
+ btn:wrap.querySelector('.info-btn'),
+ pop:wrap.querySelector('.info-pop')
+}));
+const positionPop=(btn,pop)=>{
+ const pad=16,r=btn.getBoundingClientRect();
+ pop.style.left='0px';pop.style.top='0px';
+ const pw=Math.min(276,window.innerWidth-pad*2);
+ pop.style.width=pw+'px';
+ const left=Math.min(Math.max(r.left,pad),window.innerWidth-pad-pw);
+ const top=r.bottom+6;
+ pop.style.left=left+'px';
+ pop.style.top=top+'px';
+};
+const closeInfos=except=>infoWraps.forEach(({btn,pop})=>{
+ if(pop===except)return;
+ btn.setAttribute('aria-expanded','false');
+ pop.hidden=true;
+});
+infoWraps.forEach(({btn,pop})=>{
+ btn.onclick=e=>{
+  e.stopPropagation();
+  const open=pop.hidden;
+  closeInfos(open?pop:null);
+  btn.setAttribute('aria-expanded',String(open));
+  pop.hidden=!open;
+  if(open)positionPop(btn,pop);
+ };
+});
+addEventListener('resize',()=>{const active=infoWraps.find(({pop})=>!pop.hidden);if(active)positionPop(active.btn,active.pop)});
+addEventListener('scroll',()=>closeInfos(),true);
+document.addEventListener('click',e=>{if(!e.target.closest('.info-wrap'))closeInfos()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeInfos()});
+
+function setMsg(html){
+ const el=$('msg');
+ el.innerHTML=html;
+ el.querySelectorAll('[data-restart]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();reset()}));
+}
+function gpuHelp(reason){
+ setMsg(`${reason}<span class="help">This app needs <b>WebGPU</b>. Try up-to-date Chrome, Edge, or Safari (macOS/iOS), enable hardware acceleration in browser settings, serve over <code>http://localhost</code> or <code>https://</code> (not <code>file://</code> in strict setups), and check <code>chrome://gpu</code> or <code>edge://gpu</code> if blocked.</span>`);
+}
+
+// Maze walls from the SVG, in maze units (0..10, y down): [x1,y1,x2,y2]
+const H="0,0,4,0 5,0,10,0 2,1,5,1 8,1,10,1 1,2,2,2 5,2,7,2 6,3,7,3 8,3,9,3 1,4,2,4 3,4,8,4 2,5,3,5 8,5,9,5 0,6,1,6 2,6,3,6 4,6,5,6 6,6,8,6 2,7,3,7 6,7,8,7 5,8,6,8 9,8,10,8 2,9,3,9 4,9,5,9 6,9,7,9 0,10,10,10";
+const V="0,0,0,10 1,0,1,2 1,3,1,4 1,5,1,7 1,8,1,10 2,1,2,4 2,5,2,6 2,7,2,9 3,2,3,5 3,6,3,7 3,8,3,9 4,1,4,3 4,4,4,7 4,8,4,9 5,2,5,3 5,6,5,7 5,9,5,10 6,0,6,1 6,4,6,8 7,1,7,5 7,7,7,8 7,9,7,10 8,2,8,3 8,7,8,10 9,1,9,7 9,9,9,10 10,0,10,10";
+const walls=(H+' '+V).split(' ').map(s=>s.split(',').map(Number))
+ .flatMap(w=>w.join()==='8,7,8,10'?[[8,7,8,8],[8,9,8,10]]:[w]); // removed wall: second route
+walls.push([4,0,5,0]); // close the entrance
+//EXTRA WALLS REMOVED
+const REMOVE=[[1,1,1,2],[6,4,7,4]]; // one-box wall pieces to delete: [x1,y1,x2,y2]
+walls.splice(0,walls.length,...walls.flatMap(([a,b,c,d])=>Array.from({length:c-a+d-b},(_,i)=>a===c?[a,b+i,a,b+i+1]:[a+i,b,a+i+1,b])).filter(w=>!REMOVE.some(r=>r.join()===w.join())));
+// Extra obstacles, all in grid cells (4 nm each). Changes apply on Restart.
+const NARROW=[[7,2],[2,3],[1,5],[3,8]]; // maze cells [column,row] of the narrowed stretches
+const QUAD=[0,-1,-1,1]; // anisotropy offset per quadrant: top-left, top-right, bottom-left, bottom-right
+const hasWall=(x1,y1,x2,y2)=>walls.some(([a,b,c,d])=>a<=x1&&c>=x2&&b<=y1&&d>=y2);
+function rng(s){return()=>(s=(s*48271)%2147483647)/2147483647}
+
+// Build the magnetic film mask (0 = cutout/wall, >0 = 1 + normalized anisotropy offset)
+function mask(){const m=new Float32Array(CELLS);
+ const open=$('box').checked,dB=2*v('dK')/v('Ms');
+ for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){const q=(x>N/2?1:0)+(y<N/2?2:0);m[y*N+x]=open?1:1+QUAD[q]*dB}
+ if(open)return m;
+ const cut=(x,y)=>{m[(N-1-y)*N+x]=0}; // x,y in maze orientation (y down)
+ for(const [a,b,c,d] of walls)
+  for(let y=b*C;y<=d*C+1;y++)for(let x=a*C;x<=c*C+1;x++)cut(x,y);
+ // narrowed stretches: thicken the two side walls
+ const jamb=Math.max(0,Math.round((20-v('gap')/4)/2));
+ for(const [cx,cy] of NARROW)for(let y=cy*C;y<cy*C+C+2;y++)for(let i=0;i<jamb;i++){cut(cx*C+2+i,y);cut(cx*C+C-1-i,y)}
+ // spikes: at most one per maze cell, on a random wall
+ const sides=[];
+ for(let cy=0;cy<10;cy++)for(let cx=0;cx<10;cx++){
+  const start=cx===4&&cy===0,goal=cx>=4&&cx<6&&cy>=4&&cy<6;
+  if(start||goal||NARROW.some(n=>n[0]===cx&&n[1]===cy))continue;
+  const s=[];
+  if(hasWall(cx,cy,cx,cy+1))s.push([cx,cy,0]);
+  if(hasWall(cx+1,cy,cx+1,cy+1))s.push([cx,cy,1]);
+  if(hasWall(cx,cy,cx+1,cy))s.push([cx,cy,2]);
+  if(hasWall(cx,cy+1,cx+1,cy+1))s.push([cx,cy,3]);
+  if(s.length)sides.push(s)}
+ const rand=rng(Math.round(v('seed'))*7919+1);for(let i=0;i<10;i++)rand();
+ const L=Math.round(v('len')/4);
+ for(let k=Math.min(Math.round(v('spikes')),sides.length);k>0;k--){
+  const s=sides.splice(Math.floor(rand()*sides.length),1)[0];
+  const [cx,cy,side]=s[Math.floor(rand()*s.length)];
+  for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
+   for(let j=-h;j<=h;j++){const mid=C/2+1+j,near=2+i,far=C-1-i;
+    if(side<2)cut(cx*C+(side?far:near),cy*C+mid);else cut(cx*C+mid,cy*C+(side===3?far:near))}}}
+ // Hand-placed spikes in specific maze cells
+ for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
+  for(let j=-h;j<=h;j++)cut(4*C+C/2+1+j,8*C+C-1-i)}
+ for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
+  for(let j=-h;j<=h;j++)cut(5*C+C/2+1+j,3*C+C-1-i)}
+ for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
+  for(let j=-h;j<=h;j++)cut(7*C+C/2+1+j,3*C+C-1-i)}
+ for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
+  for(let j=-h;j<=h;j++)cut(7*C+C/2+1+j,5*C+C-1-i)}
+ for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
+  for(let j=-h;j<=h;j++)cut(6*C+C/2+1+j,5*C+C-1-i)}
+ for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
+  for(let j=-h;j<=h;j++)cut(6*C+C/2+1+j,8*C+C-1-i)}
+ for (let i = 0; i < L; i++) {const h = Math.round(3 * (L - i) / L);
+  for (let j = -h; j <= h; j++) cut(6 * C + C - 1 - i, 3 * C + C / 2 + 1 + j)}
+ for (let i = 0; i < L; i++) {const h = Math.round(3 * (L - i) / L);
+  for (let j = -h; j <= h; j++) cut(6 * C + 2 + i, 5 * C + C / 2 + 1 + j)}
+for (let i = 0; i < L; i++) {const h = Math.round(3 * (L - i) / L);
+  for (let j = -h; j <= h; j++) cut(2 * C + C / 2 + 1 + j, 9 * C + 2 + i)}
+for (let i = 0; i < L; i++) {const h = Math.round(3 * (L - i) / L);
+  for (let j = -h; j <= h; j++) cut(5 * C + C / 2 + 1 + j, 8 * C + 2 + i)}
+ // EXTRA NARROW WALLS: NARROW (cx , cy)
+  for(let y=4*C;y<4*C+C+2;y++)for(let i=0;i<jamb;i++){cut(6*C+2+i,y);cut(6*C+C-1-i,y)}
+ return m}
+
+// WGSL compute (Heun LLG solver) and fragment render shaders
+const shared=`struct U{a:vec4f,b:vec4f};@group(0)@binding(0) var<uniform> u:U;const N=${N}u;`;
+const sim=shared+`
+@group(0)@binding(1) var<storage,read> src:array<vec4f>;
+@group(0)@binding(2) var<storage,read> m0:array<vec4f>;
+@group(0)@binding(3) var<storage,read_write> k:array<vec4f>;
+@group(0)@binding(4) var<storage,read_write> dst:array<vec4f>;
+// u.a = (exchange T, DMI T, anisotropy T, alpha); u.b = (SOT x T, SOT y T, Bz T, edge factor)
+fn nb(j:u32,m:vec3f,n:vec2f)->vec3f{let s=src[j];if(s.w>0.5){return s.xyz;}
+ // free-edge boundary condition with interfacial DMI
+ return m-u.b.w*(m.z*vec3f(n,0.0)-dot(m.xy,n)*vec3f(0.0,0.0,1.0));}
+fn rhs(i:u32)->vec3f{let m=src[i].xyz;
+ let r=nb(i+1u,m,vec2f(1,0));let l=nb(i-1u,m,vec2f(-1,0));let t=nb(i+N,m,vec2f(0,1));let b=nb(i-N,m,vec2f(0,-1));
+ var h=u.a.x*(r+l+t+b-4.0*m);
+ h+=u.a.y*vec3f(r.z-l.z,t.z-b.z,-(r.x-l.x)-(t.y-b.y));
+ h.z+=(u.a.z+src[i].w-1.0)*m.z+u.b.z;
+ h+=cross(m,vec3f(u.b.x,u.b.y,0.0)); // damping-like spin-orbit torque
+ let c=cross(m,h);
+ return -(1.7595e11*${DT})/(1.0+u.a.w*u.a.w)*(c+u.a.w*cross(m,c));}
+@compute @workgroup_size(64) fn predict(@builtin(global_invocation_id) g:vec3u){let i=g.x;if(i>=N*N){return;}
+ let s=src[i];if(s.w<0.5){dst[i]=vec4f(0);k[i]=vec4f(0);return;}
+ let d=rhs(i);k[i]=vec4f(d,0);dst[i]=vec4f(normalize(s.xyz+d),s.w);}
+@compute @workgroup_size(64) fn correct(@builtin(global_invocation_id) g:vec3u){let i=g.x;if(i>=N*N){return;}
+ if(m0[i].w<0.5){dst[i]=vec4f(0);return;}
+ dst[i]=vec4f(normalize(m0[i].xyz+0.5*(k[i].xyz+rhs(i))),m0[i].w);}`;
+const draw=shared+`
+@group(0)@binding(1) var<storage,read> m:array<vec4f>;
+@vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{return vec4f(f32((i<<1u)&2u)*2.0-1.0,f32(i&2u)*2.0-1.0,0,1);}
+@fragment fn fs(@builtin(position) p:vec4f)->@location(0) vec4f{
+ let x=u32(p.x/888.0*f32(N));let y=N-1u-u32(p.y/888.0*f32(N));let s=m[y*N+x];
+ if(s.w<0.5){return vec4f(.09,.14,.15,1);}
+ let up=vec3f(.80,.84,.83);let dn=vec3f(.55,.10,.12);let mid=vec3f(.96,.70,.25);
+ var c=select(mix(mid,dn,-s.z),mix(mid,up,s.z),s.z>0.0);
+ // Shade quadrants by anisotropy offset (s.w - 1.0) so regions stay distinct from spin contrast
+ let q=clamp((s.w-1.0)*12.0,-0.45,0.45);
+ let tint=select(vec3f(-0.18,-0.06,0.22)*(-q),vec3f(0.24,0.12,-0.12)*q,q>=0.0);
+ c=clamp(c*(1.0-0.25*abs(q))+tint,vec3f(0.0),vec3f(1.0));
+ return vec4f(c,1);}`;
+
+async function main(){
+const ad=await navigator.gpu?.requestAdapter({powerPreference:'high-performance'});
+if(!ad){gpuHelp('WebGPU is not available in this browser or GPU context.');return}
+const dev=await ad.requestDevice();
+dev.lost.then(e=>gpuHelp('GPU connection lost. Reload the page. '+e.message));
+const ctx=$('gpu').getContext('webgpu'),fmt=navigator.gpu.getPreferredCanvasFormat();ctx.configure({device:dev,format:fmt});
+const U=GPUBufferUsage,buf=(size,usage)=>dev.createBuffer({size,usage});
+const uni=buf(32,U.UNIFORM|U.COPY_DST),size=CELLS*16;
+const [A,B,T,K]=[0,1,2,3].map(()=>buf(size,U.STORAGE|U.COPY_DST|U.COPY_SRC));
+const read=buf(size,U.MAP_READ|U.COPY_DST);
+const layout=dev.createBindGroupLayout({entries:['uniform','read-only-storage','read-only-storage','storage','storage'].map((type,binding)=>({binding,visibility:GPUShaderStage.COMPUTE,buffer:{type}}))});
+const mod=dev.createShaderModule({code:sim});
+const pipe=e=>dev.createComputePipeline({layout:dev.createPipelineLayout({bindGroupLayouts:[layout]}),compute:{module:mod,entryPoint:e}});
+const p1=pipe('predict'),p2=pipe('correct');
+const bg=(l,bs)=>dev.createBindGroup({layout:l,entries:bs.map((buffer,binding)=>({binding,resource:{buffer}}))});
+const g1=[bg(layout,[uni,A,A,K,T]),bg(layout,[uni,B,B,K,T])],g2=[bg(layout,[uni,T,A,K,B]),bg(layout,[uni,T,B,K,A])];
+const dm=dev.createShaderModule({code:draw});
+const rp=dev.createRenderPipeline({layout:'auto',vertex:{module:dm,entryPoint:'vs'},fragment:{module:dm,entryPoint:'fs',targets:[{format:fmt}]}});
+const rg=dev.createBindGroup({layout:rp.getBindGroupLayout(0),entries:[{binding:1,resource:{buffer:A}}]});
+
+let relax,time,trail,state,last,epoch=0,busy=false,testRects=null,bannerShown=false;
+const hideBanner=()=>{$('win-banner').hidden=true;bannerShown=false};
+
+function reset(centre){epoch++;const mk=mask(),d=new Float32Array(CELLS*4);
+ if(testRects)for(const [a,b,c,e] of testRects)for(let y=c;y<=e;y++)for(let x=a;x<=b;x++)mk[(y+1)*N+x+1]=0;
+ const cx=centre===true?N/2:4*C+1+C/2,cy=centre===true?N/2:N-1-C/2;
+ for(let i=0;i<CELLS;i++){const w=mk[i];if(!w)continue;const x=i%N+.5-cx,y=Math.floor(i/N)+.5-cy,r=Math.hypot(x,y)*DX+1e-12;
+  const q=2*Math.atan(Math.sinh(2)/Math.sinh(r/5e-9));
+  d.set([Math.sin(q)*x*DX/r,Math.sin(q)*y*DX/r,Math.cos(q),w],i*4)}
+ dev.queue.writeBuffer(A,0,d);relax=2000;time=0;trail=[];state='relax';last=null;door=0;pos=[cx,cy];beast=[10,N-11];way=null;hideBanner();$('stats').textContent='';setMsg('Relaxing the skyrmion…')}
+$('reset').onclick=()=>reset();$('win-restart').onclick=()=>reset();$('box').onchange=()=>reset();
+
+// Keyboard & pointer-drag controls for spin-orbit torque current direction
+const keys=new Set();let drag=null;
+const map={arrowup:[0,1],w:[0,1],arrowdown:[0,-1],s:[0,-1],arrowleft:[-1,0],a:[-1,0],arrowright:[1,0],d:[1,0]};
+addEventListener('keydown',e=>{
+ if(e.key==='Enter'){if(e.target.tagName!=='BUTTON'&&e.target.tagName!=='INPUT'){e.preventDefault();reset()}return}
+ const k=e.key.toLowerCase();if(map[k]){keys.add(k);e.preventDefault()}});
+addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));addEventListener('blur',()=>keys.clear());
+const hud=$('hud'),h=hud.getContext('2d');let origin;
+hud.onpointerdown=e=>{origin=[e.clientX,e.clientY];drag=[0,0];hud.setPointerCapture(e.pointerId)};
+hud.onpointermove=e=>{if(drag)drag=[(e.clientX-origin[0])/100,(origin[1]-e.clientY)/100]};
+hud.onpointerup=hud.onpointercancel=()=>drag=null;
+function current(){let x=0,y=0;if(drag)[x,y]=drag;else for(const k of keys){x+=map[k][0];y+=map[k][1]}
+ const n=Math.max(1,Math.hypot(x,y)),a=v('rot')*Math.PI/180;x/=n;y/=n;
+ return [x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a)]}
+const sot=()=>1.0546e-34*v('th')*v('J')/(2*1.602e-19*v('Ms')*v('t'));
+
+// Track skyrmion centre, diameter, Hall angle, annihilation, and castle rescue
+function analyse(f,t,cur){let n=0,W=0,X=0,Y=0;
+ for(let i=0;i<CELLS;i++){const z=f[i*4+2];if(f[i*4+3]>.5&&z<0){const w=1-z;n++;W+=w;X+=w*(i%N+.5);Y+=w*(Math.floor(i/N)+.5)}}
+ if(state!=='play'&&state!=='relax')return;
+ if(n<4){state='lost';setMsg('Skyrmion destroyed. Press <a href="#restart" data-restart>Restart</a>.');return}
+ const x=X/W,y=Y/W,dia=2*Math.sqrt(n/Math.PI)*4;
+ let speed=0,angle='–';
+ if(last&&t>last.t){const dx=(x-last.x)*DX,dy=(y-last.y)*DX;speed=Math.hypot(dx,dy)/(t-last.t);
+  if(speed>2&&Math.hypot(...cur)>.1){let a=(Math.atan2(dy,dx)-Math.atan2(cur[1],cur[0]))*180/Math.PI;angle=((a+540)%360-180).toFixed(0)+'°'}}
+ last={x,y,t};pos=[x,y];trail.push([x,y]);if(trail.length>1500)trail.shift();
+ $('stats').textContent=`Time ${(t*1e9).toFixed(1)} ns, speed ${speed.toFixed(0)} m/s, Hall angle ${angle}, diameter ${dia.toFixed(0)} nm`;
+ if(dia>60){state='lost';setMsg('Skyrmion stretched into a domain. Lower D or the field, then <a href="#restart" data-restart>Restart</a>.');return}
+ if(state==='play'&&!$('box').checked&&x>4*C+2&&x<6*C&&y>N-1-6*C&&y<N-1-4*C){state='won';setMsg(`${PRISONER} is free! Rescued in ${(t*1e9).toFixed(1)} ns of simulated time.`)}}
+
+// Story layer: castle backdrop and character sprites
+const HEROINE='Princess Spin',PRISONER='Nano Knight',BEAST='King Skyrmion';
+let pos=null,beast=null,door=0;
+const shape=(g,col,pts)=>{g.fillStyle=col;g.beginPath();pts.forEach((p,i)=>g[i?'lineTo':'moveTo'](...p));g.fill()};
+const dot=(g,col,x,y,r)=>{g.fillStyle=col;g.beginPath();g.arc(x,y,r,0,7);g.fill()};
+const box=(g,col,x,y,w,h)=>{g.fillStyle=col;g.fillRect(x,y,w,h)};
+function label(g,text,x,y){g.font='600 15px system-ui';g.textAlign='center';const w=g.measureText(text).width+10;
+ box(g,'#172326d0',x-w/2,y-13,w,18);g.fillStyle='#fff';g.fillText(text,x,y+1)}
+function drawCastle(){const g=$('castle').getContext('2d'),W=1000,T=50;
+ box(g,'#6f7378',0,0,W,W);
+ for(let y=0,r=0;y<W;y+=16,r++)for(let x=-(r%2)*17;x<W;x+=34)box(g,(x+y)%3?'#8b9095':'#81868c',x+1,y+1,32,14);
+ for(let x=62;x<W-70;x+=44){box(g,'#4d5156',x,0,22,14);box(g,'#4d5156',x,W-14,22,14);box(g,'#4d5156',0,x,14,22);box(g,'#4d5156',W-14,x,14,22)}
+ for(const [x,y] of [[T,T],[W-T,T],[T,W-T],[W-T,W-T]]){dot(g,'#565a60',x,y,48);dot(g,'#9aa0a6',x,y,38);
+  dot(g,'#5b3f8c',x,y,27);shape(g,'#7a58b5',[[x-25,y],[x,y-25],[x+25,y]]);dot(g,'#f2c14e',x,y,5)}}
+// Princess Spin: blonde hair, pink dress, gold belt, crown
+function princess(g,x,y){
+ dot(g,'#e6be4a',x,y-10,12);dot(g,'#f0c4a0',x,y-8,8);
+ shape(g,'#e86fa0',[[x-5,y],[x+5,y],[x+16,y+22],[x-16,y+22]]);box(g,'#f2c14e',x-6,y+4,12,3);
+ shape(g,'#ffe484',[[x-8,y-17],[x-7,y-26],[x-3,y-20],[x,y-29],[x+3,y-20],[x+7,y-26],[x+8,y-17]]);
+ dot(g,'#111',x-3,y-9,1.4);dot(g,'#111',x+3,y-9,1.4)}
+// Nano Knight: red torso armor around blue chest plate, red hat + plume
+// Nano Knight: red torso armor around blue chest plate, steel helmet, beret + plume
+function knight(g,x,y){
+ box(g,'#b2392b',x-13,y,26,28);box(g,'#2f5f9e',x-8,y+3,16,25);box(g,'#444d58',x-12,y+28,9,10);box(g,'#444d58',x+3,y+28,9,10);
+ dot(g,'#7b848e',x,y-10,10);box(g,'#222a33',x-9,y-12,18,4);
+ // Beret: tilted oval crown, soft brim band, small top nub, and plume
+ g.fillStyle='#c63b2d';g.beginPath();g.ellipse(x-2,y-20,14,6,-0.12,0,7);g.fill();
+ box(g,'#9e2a20',x-10,y-17,20,3);dot(g,'#c63b2d',x-3,y-26,2.2);
+ }
+
+// King Skyrmion (dragon): green body with yellow belly, dorsal spines along the back/tail, horns on top of the head, and white teeth
+function dino(g,x,y,dir){g.save();g.translate(x,y);g.scale(dir,1);
+ shape(g,'#f2c94c',[[-32,14],[-10,-4],[-4,16]]);dot(g,'#3f8f45',-2,6,15);
+ box(g,'#f2c94c',-9,16,7,10);box(g,'#f2c94c',4,16,7,10);box(g,'#f2c94c',3,-16,13,22);box(g,'#3f8f45',5,-22,24,15);box(g,'#D1AC52',14,-15,15,9);
+ dot(g,'#f2c94c',3,10,11);dot(g,'#D1AC52',3,10,8);dot(g,'#fff',14,-18,4);dot(g,'#111',15,-18,2);
+ // White teeth under the snout
+ for(const tx of [16,22])shape(g,'#ffffff',[[tx,-7],[tx+4,-7],[tx+2,-2]]);
+ // Horns on top of the head
+ shape(g,'#f2c94c',[[6,-22],[3,-30],[11,-22]]);
+ shape(g,'#f2c94c',[[14,-22],[13,-29],[19,-22]]);
+ // Spikes along the back and tail
+ shape(g,'#f2c94c',[[-22,4],[-19,-3],[-15,1]]);
+ shape(g,'#f2c94c',[[-14,-2],[-11,-10],[-7,-4]]);
+ shape(g,'#f2c94c',[[-6,-6],[-3,-14],[1,-8]]);
+ g.restore()}
+
+
+function overlay(cur){const s=888/N,pt=(x,y)=>[x*s,(N-y)*s];h.clearRect(0,0,888,888);
+ const story=!$('box').checked,a=(4*C+2)*s,w=(2*C-2)*s;
+ h.strokeStyle='#17606e';h.lineWidth=2;h.beginPath();trail.forEach((p,i)=>h[i?'lineTo':'moveTo'](...pt(...p)));h.stroke();
+ if(story){knight(h,a+w/2,a+w/2-8);label(h,PRISONER,a+w/2,a+w-10);
+  if(state==='won'){door=Math.min(1,door+.02);if(door>=1&&!bannerShown){bannerShown=true;$('win-banner').hidden=false}}
+  else door=0; // bars lift after the rescue, then show banner once fully open
+  const len=w*(1-door);for(let x=a+8;x<a+w;x+=25)box(h,'#3a3f45cc',x,a,6,len);
+  if(len>6){box(h,'#2b2f34',a,a,w,7);box(h,'#2b2f34',a,a+len-7,w,7)}}
+ if(pos&&story){const [px,py]=pt(...pos),up=py>90?-1:1,ty=py+up*48;
+  h.strokeStyle='#172326';h.lineWidth=2;h.beginPath();h.moveTo(px,py+up*14);h.lineTo(px,ty-up*24);h.stroke();
+  princess(h,px,ty);label(h,HEROINE,px,ty+up*(up<0?38:36))}
+ if(beast&&story){const [bx,by]=pt(...beast);dino(h,bx,by,pos&&pos[0]<beast[0]?-1:1);label(h,BEAST,bx,by+42)}
+ h.strokeStyle='#b2392b';h.lineWidth=5;h.beginPath();h.moveTo(70,70);h.lineTo(70+50*cur[0],70-50*cur[1]);h.stroke();
+ h.beginPath();h.arc(70+50*cur[0],70-50*cur[1],7,0,7);h.stroke()}
+
+// Shortest-path corridor navigation for King Skyrmion
+let way=null;
+const cellOf=([x,y])=>[x-1,N-1-y].map(u=>Math.max(0,Math.min(9,Math.floor(u/C))));
+const centre=([c,r])=>[c*C+C/2+1,N-1-r*C-C/2];
+const linked=([a,b],[c,d])=>a!==c?!hasWall(Math.max(a,c),b,Math.max(a,c),b+1):!hasWall(a,Math.max(b,d),a+1,Math.max(b,d));
+function nextCell(from,to){const seen=new Map([[to.join(),to]]),q=[to]; // search backwards from the target
+ for(const c of q)for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const n=[c[0]+dx,c[1]+dy];
+  if(n.some(u=>u<0||u>9)||seen.has(n.join())||!linked(c,n))continue;
+  if(n.join()===from.join())return c;
+  seen.set(n.join(),c);q.push(n)}
+ return from}
+function chase(dt){if(!beast||!pos||$('box').checked)return;
+ const me=cellOf(beast),her=cellOf(pos),same=me.join()===her.join();
+ const near=Math.abs(me[0]-her[0])+Math.abs(me[1]-her[1])===1&&linked(me,her);
+ if((same||near)&&Math.hypot(pos[0]-beast[0],pos[1]-beast[1])<10){state='lost';setMsg(`${BEAST} caught ${HEROINE}! Press <a href="#restart" data-restart>Restart</a>.`);return}
+ if(same)way=null;
+ else if(!way){const c=centre(me);way=Math.hypot(c[0]-beast[0],c[1]-beast[1])>.5?c:centre(nextCell(me,her))}
+ const t=way||pos,dx=t[0]-beast[0],dy=t[1]-beast[1],d=Math.hypot(dx,dy),step=v('chase')*dt/DX;
+ if(d<=step){beast=[...t];way=null}else beast=[beast[0]+dx/d*step,beast[1]+dy/d*step]}
+
+function setUniforms(cur){const Ms=v('Ms'),a=sot();
+ // sigma = current direction x z
+ dev.queue.writeBuffer(uni,0,new Float32Array([2*v('A')/(Ms*DX*DX),v('D')/(Ms*DX),2*Keff()/Ms,v('al'),
+  a*cur[1],-a*cur[0],v('Bz'),DX*v('D')/(2*v('A'))]))}
+function encodeSteps(enc,n){const cp=enc.beginComputePass();
+ for(let i=0;i<n;i++){cp.setPipeline(p1);cp.setBindGroup(0,g1[i&1]);cp.dispatchWorkgroups(Math.ceil(CELLS/64));
+  cp.setPipeline(p2);cp.setBindGroup(0,g2[i&1]);cp.dispatchWorkgroups(Math.ceil(CELLS/64))}
+ cp.end()}
+function save(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;a.click()}
+
+// Benchmark measurement & mumax3 comparison exporters
+const read2=buf(size,U.MAP_READ|U.COPY_DST);
+const measure = f => {
+ let n=0,W=0,X=0,Y=0,XX=0,YY=0,XY=0;
+ for(let i=0;i<CELLS;i++){
+  const z=f[i*4+2];
+  if(f[i*4+3]>.5 && z<0){
+   const w=1-z,x=i%N+.5,y=Math.floor(i/N)+.5;
+   n++;W+=w;X+=w*x;Y+=w*y;
+   XX+=w*x*x;YY+=w*y*y;XY+=w*x*y;
+  }
+ }
+ if(!W)return Array(9).fill(NaN);
+
+ const cx=X/W,cy=Y/W;
+ const cxx=XX/W-cx*cx,cyy=YY/W-cy*cy,cxy=XY/W-cx*cy;
+ const root=Math.hypot(cxx-cyy,2*cxy);
+ const lmax=Math.max(0,(cxx+cyy+root)/2);
+ const lmin=Math.max(0,(cxx+cyy-root)/2);
+ const major=Math.sqrt(lmax)*DX*1e9;
+ const minor=Math.sqrt(lmin)*DX*1e9;
+ const diameter=2*Math.sqrt(n/Math.PI)*DX*1e9;
+ const ellipticity=major/minor;
+ const angle=.5*Math.atan2(2*cxy,cxx-cyy)*180/Math.PI;
+
+ // Topological charge using central finite differences
+ let Q=0;
+ const valid=i=>f[i*4+3]>.5;
+ for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
+  const i=y*N+x;
+  if(!valid(i)||!valid(i-1)||!valid(i+1)||
+     !valid(i-N)||!valid(i+N))continue;
+
+  const m=[f[i*4],f[i*4+1],f[i*4+2]];
+  const dx=[0,1,2].map(j=>
+   (f[(i+1)*4+j]-f[(i-1)*4+j])/(2*DX));
+  const dy=[0,1,2].map(j=>
+   (f[(i+N)*4+j]-f[(i-N)*4+j])/(2*DX));
+
+  const cross=[
+   dx[1]*dy[2]-dx[2]*dy[1],
+   dx[2]*dy[0]-dx[0]*dy[2],
+   dx[0]*dy[1]-dx[1]*dy[0]
+  ];
+  Q+=(m[0]*cross[0]+m[1]*cross[1]+m[2]*cross[2])
+     *DX*DX/(4*Math.PI);
+ }
+
+ return [
+  (cx-N/2)*DX*1e9,(cy-N/2)*DX*1e9,
+  diameter,major,minor,ellipticity,angle,n,Q
+ ];
+};
+
+$('rec').onclick=async()=>{const was=$('box').checked;$('box').checked=true;reset(true);state='record';$('rec').disabled=true;
+const run=async(n,cur)=>{
+ setUniforms(cur);
+ const enc=dev.createCommandEncoder();
+ encodeSteps(enc,n);
+ enc.copyBufferToBuffer(A,0,read2,0,size);
+ dev.queue.submit([enc.finish()]);
+ await read2.mapAsync(GPUMapMode.READ);
+ const result=measure(new Float32Array(read2.getMappedRange()));
+ read2.unmap();
+ return result;
+};
+
+let csv='t_ns,x_nm,y_nm,diameter_nm,major_sigma_nm,minor_sigma_nm,ellipticity,axis_angle_deg,negative_cells,topological_charge\n';
+csv+='0,'+(await run(2000,[0,0])).join()+'\n';
+
+for(let k=1;k<=30;k++){
+ setMsg(`Recording ${k} of 30…`);
+ csv+=(k/10)+','+(await run(500,[1,0])).join()+'\n';
+}
+save('game_run.csv',csv);$('box').checked=was;$('rec').disabled=false;reset()};
+
+// Edge and annihilation tests. Geometry is defined once and used by both the game and mumax3.
+const WALL=[[130,219,0,219]];
+const SPIKE=WALL.concat(Array.from({length:7},(_,i)=>{const h=Math.round(3*(7-i)/7);return [129-i,129-i,110-h,110+h]}));
+const TESTS=[['wall_J100',1,WALL],['wall_J150',1.5,WALL],['wall_J250',2.5,WALL],['wall_J350',3.5,WALL],['spike_J250',2.5,SPIKE]];
+const CUR=[0,-1]; // current along -y drives the skyrmion towards +x (Hall angle of about 90 deg at these settings)
+const mxScript=rects=>`SetGridSize(220, 220, 1)
+SetCellSize(4e-9, 4e-9, ${v('t')})
+g := Universe()
+${rects.map(([a,b,c,d])=>`g = g.sub(Rect(${(b-a+1)*4}e-9, ${(d-c+1)*4}e-9).transl(${((a+b+1)/2-110)*4}e-9, ${((c+d+1)/2-110)*4}e-9, 0))`).join('\n')}
+SetGeom(g)
+EnableDemag = false
+Msat = ${v('Ms')}
+Aex = ${v('A')}
+Dind = ${v('D')}
+Ku1 = ${Keff()}
+anisU = vector(0, 0, 1)
+alpha = ${v('al')}
+B_ext = vector(0, 0, ${v('Bz')})
+m = NeelSkyrmion(1, -1)
+Run(0.4e-9)
+OutputFormat = OVF2_TEXT
+AddFieldTerm(Mul(Const(${sot()}), Cross(m, ConstVector(${CUR[1]}, ${-CUR[0]}, 0))))
+for i := 0; i <= 80; i++ {
+    SaveAs(m, sprintf("s%03d", i))
+    Run(50e-12)
+}
+`;
+$('walls').onclick=async()=>{const was=$('box').checked,J=P.J[1];$('box').checked=true;$('walls').disabled=true;
+ let csv='case,t_ns,x_nm,y_nm,diameter_nm,negative_cells,topological_charge\n';
+ const sample=async(n,cur)=>{setUniforms(cur);const enc=dev.createCommandEncoder();encodeSteps(enc,n);
+  enc.copyBufferToBuffer(A,0,read2,0,size);dev.queue.submit([enc.finish()]);await read2.mapAsync(GPUMapMode.READ);
+  const r=measure(new Float32Array(read2.getMappedRange()));read2.unmap();return r};
+ for(const [name,j,rects] of TESTS){
+  P.J[1]=j;testRects=rects;reset(true);state='record';setMsg(`Running ${name}…`);
+  save(name+'.mx3',mxScript(rects));
+  await sample(2000,[0,0]);
+  for(let k=0;k<=80;k++){const r=await sample(k?250:0,CUR);
+   csv+=[name,(k*.05).toFixed(2),r[0],r[1],r[2]||0,r[7]||0,r[8]||0].join()+'\n'}}
+ save('wall_game.csv',csv);P.J[1]=J;testRects=null;$('box').checked=was;$('walls').disabled=false;reset()};
+
+$('copy').onclick=()=>{const t='const TUNED='+JSON.stringify(Object.fromEntries(Object.keys(P).map(k=>[k,P[k][1]])))+';';
+ navigator.clipboard.writeText(t).then(()=>setMsg('Settings copied.'),()=>save('settings.txt',t))};
+
+// Main animation loop: step compute shader, render GPU film, read back asynchronously, draw HUD
+function frame(){
+ if(state==='record'){requestAnimationFrame(frame);return}
+ const on=state==='play',cur=on?current():[0,0];
+ setUniforms(cur);
+ let n=Math.round(v('spf'));n+=n%2; // even count so the result ends in buffer A
+ if(state==='lost'||state==='won')n=0;
+ const enc=dev.createCommandEncoder();encodeSteps(enc,n);
+ if(state==='relax'){relax-=n;if(relax<=0){state='play';last=null;setMsg('Go.')}else setMsg('Relaxing the skyrmion…')}
+ else if(on){time+=n*DT;chase(n*DT)}
+ const r=enc.beginRenderPass({colorAttachments:[{view:ctx.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store'}]});
+ r.setPipeline(rp);r.setBindGroup(0,rg);r.draw(3);r.end();
+ const copy=!busy;if(copy)enc.copyBufferToBuffer(A,0,read,0,size);
+ dev.queue.submit([enc.finish()]);
+ if(copy){busy=true;const t=time,e=epoch;read.mapAsync(GPUMapMode.READ).then(()=>{if(e===epoch)analyse(new Float32Array(read.getMappedRange()),t,cur);read.unmap();busy=false})}
+ overlay(cur);
+ dev.queue.onSubmittedWorkDone().then(()=>requestAnimationFrame(frame))}
+
+// Same physics and protocol in mumax3
+$('mx').onclick=()=>save('track_test.mx3',`SetGridSize(220, 220, 1)
+SetCellSize(4e-9, 4e-9, ${v('t')})
+EnableDemag = false
+Msat = ${v('Ms')}
+Aex = ${v('A')}
+Dind = ${v('D')}
+Ku1 = ${Keff()}  // effective anisotropy. With EnableDemag = true use ${v('Ku')} instead
+anisU = vector(0, 0, 1)
+alpha = ${v('al')}
+B_ext = vector(0, 0, ${v('Bz')})
+m = NeelSkyrmion(1, -1)
+Run(0.4e-9)
+t = 0
+OutputFormat = OVF2_TEXT
+AutoSave(m, 100e-12)
+// SOT for current along +x
+AddFieldTerm(Mul(Const(${sot()}), Cross(m, ConstVector(0, -1, 0))))
+Run(3e-9)
+`);
+
+drawCastle();reset();frame()}
+main().catch(e=>gpuHelp('Error: '+e.message));
+</script></body></html>
