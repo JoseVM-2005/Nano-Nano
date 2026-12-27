@@ -61,7 +61,7 @@ const $=id=>document.getElementById(id);
 const C=22,N=10*C+2,DX=4e-9,DT=2e-13,CELLS=N*N;
 
 // Physics and gameplay parameters: [label, defaultValue, min, max, step, scaleToSI]
-const P={J:['Current J (10¹¹ A/m²)',1.5,0,4,.1,1e11],th:['Spin Hall angle',.3,.05,.5,.01,1],
+const P={J:['Current J (10¹¹ A/m²)',1.5,0,6,.1,1e11],th:['Spin Hall angle',.3,.05,.5,.01,1],
 al:['Damping α',.3,.1,.8,.01,1],D:['DMI (mJ/m²)',3.4,2.8,3.7,.05,1e-3],A:['Exchange A (pJ/m)',15,10,20,.5,1e-12],
 Ms:['Ms (kA/m)',580,450,700,10,1e3],Ku:['Anisotropy Ku (MJ/m³)',.8,.6,1.1,.01,1e6],t:['Film thickness (nm)',.6,.4,1.5,.1,1e-9],
 Bz:['Out-of-plane field (mT)',0,-150,150,5,1e-3],rot:['Contact rotation (°)',0,-180,180,5,1],spf:['Steps per frame (suggested >300)',150,10,500,10,1],chase:['King Skyrmion speed (m/s)',15,0,20,1,1],
