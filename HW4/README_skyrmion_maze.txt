@@ -14,3 +14,8 @@ Your GPU solves the Landau–Lifshitz–Gilbert (LLG) magnetization dynamics in 
 ## Requirements
 - A WebGPU-capable browser (such as up-to-date Chrome, Edge, or Safari) with hardware acceleration enabled.
 - Served over `http://localhost` or `https://` if your browser restricts WebGPU on `file://`.
+
+##DEV MODE
+- Add ?dev to the end of the link
+- This will let you control a lot more configuration of the html
+- This will also allow you to save control settings, and export both game and mumax files, which can be compared.
