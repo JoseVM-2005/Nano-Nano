@@ -58,6 +58,10 @@ output{font-variant-numeric:tabular-nums}
 </ol></details>
 <div id="stats"></div>
 <div id="sliders"></div>
+<details style="margin-top:10px"><summary style="cursor:pointer;display:inline-block;border:1px solid var(--line);padding:5px 10px">🔊 Sound</summary>
+<label>Music volume<input type="range" id="musicVol" min="0" max="100" value="40"></label>
+<label>Effects volume<input type="range" id="fxVol" min="0" max="100" value="60"></label>
+</details>
 <div class="tuned-row">Difficulty references<span class="info-wrap"><button class="info-btn" type="button" aria-expanded="false" aria-controls="refs-pop" aria-label="Show difficulty reference values">i</button><span class="info-pop" id="refs-pop" role="tooltip" hidden><b>Difficulty references:</b><br><b>Easy:</b><br>Narrow passage width: 60nm<br>Steps per frame: 250<br>Chase speed: 5 m/s<br><b>Medium:</b><br>Narrow passage width: 56nm<br>Steps per frame: 250<br>Chase speed: 10 m/s<br><b>Hard:</b><br>Narrow passage width: 48nm<br>Steps per frame: 300<br>Chase speed: 25 m/s</span></span></div>
 <div class="tuned-row">Tip:<span class="info-wrap"><button class="info-btn" type="button" aria-expanded="false" aria-controls="tip-pop" aria-label="Show tip">i</button><span class="info-pop" id="tip-pop" role="tooltip" hidden><b>Current J:</b><br>3.2 (10¹¹ A/m²)<br><b>Out of plane Bz reference:</b><br>Blue Anisotropy (-1): 40–90 mT<br>Yellow Anisotropy (1): 10–30 mT</span></span></div>
 <label>Open box (no walls) <input type="checkbox" id="box"></label>
@@ -96,7 +100,7 @@ inp.oninput=e=>{P[k][1]=+e.target.value;out.value=e.target.value};
 l.hidden=!DEV&&!(Array.isArray(SHOWN)&&SHOWN.includes(k));widgets.set(k,l);$('sliders').append(l)}
 if(!DEV){$('dev').hidden=true;$('box').parentElement.style.display='none'}
 
-// Difficulty presets: narrow gap (nm), chaser speed (m/s), steps per frame
+// Difficulty presets: narrow gap (nm), chaser speed (m/s), steps per  frame
 const LEVELS=[{name:'Easy',gap:62,chase:5,spf:250},
  {name:'Medium',gap:56,chase:10,spf:250},
  {name:'Hard',gap:48,chase:25,spf:300}];
@@ -143,7 +147,37 @@ addEventListener('scroll',()=>closeInfos(),true);
 document.addEventListener('click',e=>{if(!e.target.closest('.info-wrap'))closeInfos()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeInfos()});
 
+// Sound: everything is synthesised with Web Audio
+let ac,musicGain,fxGain,humGain,next=0,step=0;
+const TUNE=[0,null,7,5,3,null,5,null,7,null,12,10,7,null,null,null,5,null,8,7,5,null,3,null,2,null,3,5,7,null,null,null];
+const BASS=[-12,-12,-9,-5,-7,-7,-10,-5];
+function tone(out,semi,at,len,type,level){const o=ac.createOscillator(),g=ac.createGain();
+ o.type=type;o.frequency.value=220*2**(semi/12);
+ g.gain.setValueAtTime(level,at);g.gain.exponentialRampToValueAtTime(.001,at+len);
+ o.connect(g).connect(out);o.start(at);o.stop(at+len)}
+function volumes(){if(!ac)return;musicGain.gain.value=$('musicVol').value/100;fxGain.gain.value=$('fxVol').value/100}
+function startAudio(){if(ac){ac.resume();return}
+ ac=new AudioContext();musicGain=ac.createGain();fxGain=ac.createGain();humGain=ac.createGain();
+ musicGain.connect(ac.destination);fxGain.connect(ac.destination);volumes();
+ const o=ac.createOscillator();o.type='triangle';o.frequency.value=90;humGain.gain.value=0;
+ o.connect(humGain).connect(fxGain);o.start();
+ setInterval(()=>{if(next<ac.currentTime)next=ac.currentTime+.05;
+  while(next<ac.currentTime+.2){const n=TUNE[step%32];
+   if(n!==null)tone(musicGain,n,next,.3,'square',.08);
+   if(step%4===0)tone(musicGain,BASS[step/4%8],next,.6,'triangle',.2);
+   next+=.18;step++}},50)}
+addEventListener('pointerdown',startAudio);addEventListener('keydown',startAudio);
+$('musicVol').oninput=$('fxVol').oninput=volumes;
+function sfx(msg){if(!ac)return;
+ const play=(notes,gap,type)=>notes.forEach((n,i)=>tone(fxGain,n,ac.currentTime+i*gap,gap*2,type,.2));
+ if(msg==='Go.')play([7,12],.09,'square');
+ else if(msg.includes('is free'))play([0,4,7,12,7,12,16],.12,'square');
+ else if(msg.includes('caught'))play([-5,-8,-12,-17],.16,'sawtooth');
+ else if(msg.includes('destroyed')||msg.includes('stretched'))play([12,7,3,-2,-9],.08,'sawtooth')}
+function hum(level){if(ac)humGain.gain.setTargetAtTime(.15*level,ac.currentTime,.05)}
+
 function setMsg(html){
+ sfx(html);
  const el=$('msg');
  el.innerHTML=html;
  el.querySelectorAll('[data-restart]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();reset()}));
@@ -538,6 +572,7 @@ $('copy').onclick=()=>{const t='const TUNED='+JSON.stringify(Object.fromEntries(
 function frame(){
  if(state==='record'){requestAnimationFrame(frame);return}
  const on=state==='play',cur=on?current():[0,0];
+ hum(Math.hypot(...cur));
  setUniforms(cur);
  let n=Math.round(v('spf'));n+=n%2; // even count so the result ends in buffer A
  if(state==='lost'||state==='won')n=0;
