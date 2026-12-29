@@ -101,12 +101,13 @@ l.hidden=!DEV&&!(Array.isArray(SHOWN)&&SHOWN.includes(k));widgets.set(k,l);$('sl
 if(!DEV){$('dev').hidden=true;$('box').parentElement.style.display='none'}
 
 // Difficulty presets: narrow gap (nm), chaser speed (m/s), steps per  frame
-const LEVELS=[{name:'Easy',gap:62,chase:5,spf:250},
- {name:'Medium',gap:56,chase:10,spf:250},
- {name:'Hard',gap:48,chase:25,spf:300}];
+// Difficulty presets: narrow gap (nm), chaser speed (m/s), steps per frame, Ku contrast (MJ/m³)
+const LEVELS=[{name:'Easy',gap:62,chase:5,spf:250,dK:0},
+ {name:'Medium',gap:56,chase:10,spf:250,dK:0.05},
+ {name:'Hard',gap:48,chase:25,spf:300,dK:0.05}];
 const widget=k=>widgets.get(k);
 function setLevel(){const preset=LEVELS[P.level[1]-1];
- for(const k of ['gap','chase','spf']){P[k][1]=preset[k];const w=widget(k);w.querySelector('input').value=w.querySelector('output').value=preset[k]}
+ for(const k of ['gap','chase','spf','dK']){P[k][1]=preset[k];const w=widget(k);w.querySelector('input').value=w.querySelector('output').value=preset[k]}
  widget('level').querySelector('output').value=preset.name}
 widget('level').querySelector('input').oninput=e=>{P.level[1]=+e.target.value;setLevel();$('reset').click()};
 setLevel();
