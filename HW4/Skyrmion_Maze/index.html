@@ -100,11 +100,10 @@ inp.oninput=e=>{P[k][1]=+e.target.value;out.value=e.target.value};
 l.hidden=!DEV&&!(Array.isArray(SHOWN)&&SHOWN.includes(k));widgets.set(k,l);$('sliders').append(l)}
 if(!DEV){$('dev').hidden=true;$('box').parentElement.style.display='none'}
 
-// Difficulty presets: narrow gap (nm), chaser speed (m/s), steps per  frame
 // Difficulty presets: narrow gap (nm), chaser speed (m/s), steps per frame, Ku contrast (MJ/m³)
-const LEVELS=[{name:'Easy',gap:62,chase:5,spf:250,dK:0},
- {name:'Medium',gap:56,chase:10,spf:250,dK:0.05},
- {name:'Hard',gap:48,chase:25,spf:300,dK:0.05}];
+const LEVELS=[{name:'Easy',gap:62,chase:7,spf:100,dK:0},
+ {name:'Medium',gap:56,chase:12,spf:120,dK:0.05},
+ {name:'Hard',gap:48,chase:25,spf:150,dK:0.05}];
 const widget=k=>widgets.get(k);
 function setLevel(){const preset=LEVELS[P.level[1]-1];
  for(const k of ['gap','chase','spf','dK']){P[k][1]=preset[k];const w=widget(k);w.querySelector('input').value=w.querySelector('output').value=preset[k]}
@@ -569,17 +568,35 @@ $('walls').onclick=async()=>{const was=$('box').checked,J=P.J[1];$('box').checke
 $('copy').onclick=()=>{const t='const TUNED='+JSON.stringify(Object.fromEntries(Object.keys(P).map(k=>[k,P[k][1]])))+';';
  navigator.clipboard.writeText(t).then(()=>setMsg('Settings copied.'),()=>save('settings.txt',t))};
 
-// Main animation loop: step compute shader, render GPU film, read back asynchronously, draw HUD
+let prevNow = performance.now(), owed = 0; // owed: steps still to be simulated
+
 function frame(){
+ const now = performance.now();
+ const rawDt = Math.max(0, (now - prevNow) / 1000);
+ prevNow = now;
+ const wallDt = Math.min(rawDt, 0.05); // avoids a jump after a stall or a hidden tab
+
  if(state==='record'){requestAnimationFrame(frame);return}
  const on=state==='play',cur=on?current():[0,0];
  hum(Math.hypot(...cur));
  setUniforms(cur);
- let n=Math.round(v('spf'));n+=n%2; // even count so the result ends in buffer A
- if(state==='lost'||state==='won')n=0;
+
+ const spfCap = Math.max(2, Math.round(v('spf')));
+ let n = 0;
+ if(state!=='lost'&&state!=='won'){
+  owed += spfCap * 60 * wallDt;
+  n = 2 * Math.floor(owed / 2); // even so output lands in buffer A
+  owed -= n;
+ }
+
  const enc=dev.createCommandEncoder();encodeSteps(enc,n);
  if(state==='relax'){relax-=n;if(relax<=0){state='play';last=null;setMsg('Go.')}else setMsg('Relaxing the skyrmion…')}
- else if(on){time+=n*DT;chase(n*DT)}
+ else if(on){
+  const simDt = n * DT;
+  time += simDt;
+  chase(simDt); // matches simulated-time units instead of wallDt
+ }
+
  const r=enc.beginRenderPass({colorAttachments:[{view:ctx.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store'}]});
  r.setPipeline(rp);r.setBindGroup(0,rg);r.draw(3);r.end();
  const copy=!busy;if(copy)enc.copyBufferToBuffer(A,0,read,0,size);
@@ -587,6 +604,8 @@ function frame(){
  if(copy){busy=true;const t=time,e=epoch;read.mapAsync(GPUMapMode.READ).then(()=>{if(e===epoch)analyse(new Float32Array(read.getMappedRange()),t,cur);read.unmap();busy=false})}
  overlay(cur);
  dev.queue.onSubmittedWorkDone().then(()=>requestAnimationFrame(frame))}
+
+
 
 // Same physics and protocol in mumax3
 $('mx').onclick=()=>save('track_test.mx3',`SetGridSize(220, 220, 1)
