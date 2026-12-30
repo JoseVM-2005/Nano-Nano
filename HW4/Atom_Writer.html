@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Atom Writer</title>
+<meta name="claude:search" content="Princess Spin writes figures with cobalt atoms using a scanning tunneling microscope before King Skyrmion arrives.">
+<style>
+:root{color-scheme:dark;--bg:#14211f;--panel:#1d302c;--ink:#eef4ea;--mute:#b4c6be;--line:#3d5a50;--acc:#d4a017}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+main{max-width:1040px;margin:auto;padding:20px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+h1{font:700 30px Georgia,serif;margin:0 auto 0 0}
+.game{display:grid;gap:16px;align-items:start}
+@media (min-width:760px){.game{grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px;box-shadow:0 10px 28px #0002}
+aside{display:grid;gap:12px}
+canvas{display:block;width:100%;border-radius:9px}
+#msg{min-height:3em;margin:0 4px;font-weight:600}
+p{color:var(--mute);margin:12px 4px}
+button,select{font:600 16px "Segoe UI",system-ui,sans-serif;padding:8px 14px;border:1px solid var(--line);border-bottom-width:3px;border-radius:10px;background:var(--panel);color:var(--ink);cursor:pointer}
+button:active{transform:translateY(2px);border-bottom-width:1px}
+#start,#again{background:var(--acc);border-color:#9c750f;color:#222}
+h1,.info h2{color:var(--acc)}
+button:focus-visible,select:focus-visible{outline:3px solid var(--acc)}
+.ctl{display:flex;gap:10px;justify-content:center;align-items:stretch}
+.ctl button{flex:1}
+#scan{border-color:var(--acc)}
+#recon:disabled{opacity:.45;cursor:default}
+#recon.busy::before{content:"";display:inline-block;width:1em;height:1em;margin-right:8px;vertical-align:-2px;border:3px solid #1b213055;border-top-color:#1b2130;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+#recon:enabled{background:#ff5a4f;border-color:#b3261e;color:#1b2130}
+.pad{display:grid;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(3,56px);grid-template-areas:". w ." "a c d" ". s .";gap:5px}
+.pad button,.vc button{padding:0;touch-action:manipulation;user-select:none}
+[data-d=w]{grid-area:w}[data-d=a]{grid-area:a}[data-d=d]{grid-area:d}[data-d=s]{grid-area:s}
+.vc{display:grid;gap:8px}.vc button{width:76px;height:80px;border-color:var(--acc)}
+.info summary{display:flex;gap:10px;align-items:center;cursor:pointer;list-style:none}
+.info summary::-webkit-details-marker{display:none}
+.info h2{font:700 20px Georgia,serif;margin:0}
+.info span{width:24px;height:24px;border-radius:50%;background:var(--acc);color:var(--bg);display:grid;place-items:center;font:700 15px serif}
+.info .card{margin-top:8px;font-size:15px}
+#end{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:22px 28px;text-align:center;max-width:min(340px,90vw)}
+#end::backdrop{background:#0006}
+#end h2{font:700 34px Georgia,serif;margin:0}
+#end div{display:flex;gap:10px;justify-content:center}
+#flash{position:fixed;inset:0;background:#e00000;opacity:0;pointer-events:none;transition:opacity .5s}
+#flash.on{opacity:.6;transition:none}
+.frame{padding:14px;border-radius:10px;border:3px solid #4d5156;background:
+ radial-gradient(circle at 9px 9px,#d4a017 3px,#5b3f8c 4px 8px,transparent 9px) 0 0/100% 100% no-repeat,
+ radial-gradient(circle at calc(100% - 9px) 9px,#d4a017 3px,#5b3f8c 4px 8px,transparent 9px),
+ radial-gradient(circle at 9px calc(100% - 9px),#d4a017 3px,#5b3f8c 4px 8px,transparent 9px),
+ radial-gradient(circle at calc(100% - 9px) calc(100% - 9px),#d4a017 3px,#5b3f8c 4px 8px,transparent 9px),
+ repeating-linear-gradient(0deg,transparent 0 13px,#6f7378 13px 15px),
+ repeating-linear-gradient(90deg,#8b9095 0 30px,#6f7378 30px 32px)}
+.frame canvas{border-radius:3px}
+#scene{margin-top:10px}
+#endArt{width:180px;margin:0 auto 6px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center}
+kbd{display:inline-block;min-width:28px;margin-right:4px;padding:2px 7px;text-align:center;font:600 14px "Segoe UI",system-ui,sans-serif;border:1px solid var(--line);border-bottom-width:3px;border-radius:6px;background:var(--bg)}
+kbd.on,#scan.on,#recon.on:enabled{background:#d4a017;border-color:#9c750f;color:#1b2130}
+.title{font:700 20px Georgia,serif;margin:0;color:var(--acc)}
+#tut{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px 24px;width:min(800px,94vw)}
+.views{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;align-items:flex-start}.views canvas{flex:1 1 300px;min-width:0;width:auto;aspect-ratio:36/22}
+#why{min-height:3em;margin-top:2px}
+#tut::backdrop{background:#0008}
+#tut h2{font:700 26px Georgia,serif;margin:0;color:var(--acc)}
+#tut ol{padding-left:20px}#tut li{margin-bottom:8px}
+.key{margin:0 4px}
+#demoText{margin-bottom:0;font-weight:600;color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Atom Writer</h1>
+<label for="fig">Level</label>
+<select id="fig"></select>
+<label for="mode">Difficulty</label>
+<select id="mode"><option value="easy">Easy (practice)</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select>
+<button id="start">Start</button>
+<button id="help">Tutorial</button>
+</header>
+<div class="game">
+<section class="card"><div class="frame"><canvas id="stm" width="540" height="360" aria-label="STM display"></canvas></div>
+<canvas id="scene" width="540" height="124" aria-label="King Skyrmion approaching Princess Spin as time runs out"></canvas>
+</section>
+<aside><h2 class="title">Tunneling current</h2>
+<div class="card"><canvas id="bar" width="540" height="200" aria-label="Tunneling current meter"></canvas></div>
+<div class="card"><div class="ctl">
+<button id="scan" data-key="s">Scan (S)</button>
+<button id="recon" data-key="r" disabled>Recondition tip (R)</button>
+</div></div>
+<div class="card keys">
+<span><kbd data-key="arrowleft a">←</kbd><kbd data-key="arrowup w">↑</kbd><kbd data-key="arrowdown c">↓</kbd><kbd data-key="arrowright d">→</kbd></span><span>Move</span>
+<span><kbd data-key="z">Z</kbd><kbd data-key="x">X</kbd></span><span>Tip up, down</span>
+</div>
+<p id="msg" role="status"></p>
+<p class="key"><span id="goal">Fill every ring before the King reaches her.</span><br>X lowers the tip to catch, Z raises it to drop.<br>Drag slowly and stay in the yellow band.<br>S scans, R repairs a damaged tip.</p>
+</aside>
+</div>
+</main>
+<div id="flash"></div>
+<dialog id="tut" aria-labelledby="tutTitle"><h2 id="tutTitle">Tutorial 1/3</h2>
+<div class="views"><canvas id="demo" width="360" height="220" role="img" aria-label="Animated preview: move to the cobalt, lower the tip, drag the atom to a ring, raise the tip, then scan"></canvas>
+<canvas id="side" width="360" height="220" role="img" aria-label="Side view: the tip lowers and raises over the atom while the tunneling current changes"></canvas></div>
+<p id="demoText"></p><p id="why"></p>
+<button id="close">Got it</button> <button id="more">Next</button></dialog>
+<dialog id="end" aria-labelledby="endTitle"><canvas id="endArt" width="180" height="120" aria-hidden="true"></canvas><h2 id="endTitle"></h2><p id="endText"></p>
+<div><button id="again">Play again</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id);
+const g=$("stm").getContext("2d"), b=$("bar").getContext("2d");
+const LO=2,HI=3; // drag window, tip height in Å (game units)
+const hi=()=>bad?2.5:HI; // a damaged tip has a narrower window
+// sites as [column,row] on a square grid
+// sites as [column,row]: Nano Knight's initials, then a crown
+const N=x=>[[x,3],[x,5],[x,7],[x+1,4],[x+3,6],[x+4,3],[x+4,5],[x+4,7]];
+const FIGS={
+ NN:{name:"1: NN",t:100,s:[...N(2),...N(10)]},
+ Crown:{name:"2: Crown",t:90,s:[[4,3],[8,2],[12,3],[4,5],[6,5],[10,5],[12,5],[4,7],[6,7],[8,7],[10,7],[12,7]]}
+};
+for(const k in FIGS)$("fig").add(new Option(FIGS[k].name,k));
+const sites=[];
+for(let r=0;r<11;r++)for(let c=0;c<17;c++)sites.push({k:c+","+r,x:30+c*30,y:30+r*30});
+let result=null,popup,atoms,targets,tip,drag,running,left,H,creep,lastStep=0,last=0,bad=false,fix=-1;
+const CORNERS=[["top left",0,0],["top right",16,0],["bottom left",0,10],["bottom right",16,10]];
+// Normal: one endless cobalt source. Hard: one deposit of 3 atoms at a time.
+let piles=[];
+const isHard=()=>$("mode").value==="hard";
+const isEasy=()=>$("mode").value==="easy"; // practice: no King, no timer
+const pileAt=k=>piles.find(p=>p.k===k&&p.n>0);
+const makePile=([name,c,r],n)=>({name,k:c+","+r,x:30+c*30,y:30+r*30,n,seen:true});
+function newPiles(hard){piles=[makePile(CORNERS[0],hard?3:Infinity)]}
+// Hard: an empty deposit is replaced in another free corner, visible only after a scan
+function refill(old){
+  const free=CORNERS.filter(([,c,r])=>c+","+r!==old.k&&!atoms.has(c+","+r));
+  piles=[makePile(free[Math.random()*free.length|0],3)];
+  piles[0].seen=false;
+}
+// put a released atom down; true if it went back into a reservoir
+function put(k){
+  const p=pileAt(k);
+  if(p){p.n++;return true}
+  atoms.add(k);return false;
+}
+function drawPiles(show){
+  g.font="600 13px system-ui";g.textAlign="center";
+  for(const p of piles){
+    if(!p.n||!show(p))continue;
+    for(const [dx,dy] of [[-9,6],[9,6],[0,-9]].slice(0,Math.min(3,p.n)))bump(p.x+dx,p.y+dy,9);
+    if(p.n===Infinity)continue;
+    const top=p.y<180,y=p.y+(top?25:-19),text=p.n+"/"+Math.max(3,p.n),x=Math.max(20,Math.min(520,p.x));
+    g.fillStyle="#14211fdd";g.fillRect(x-17,y-12,34,17);g.fillStyle="#fff";g.fillText(text,x,y+1);
+  }
+}
+const say=t=>$("msg").textContent=t;
+// Princess Spin (from level 1) and King Skyrmion (from the maze)
+const poly=(c,col,pts)=>{c.fillStyle=col;c.beginPath();pts.forEach((p,i)=>c[i?"lineTo":"moveTo"](...p));c.closePath();c.fill()};
+const dot=(c,col,x,y,r)=>{c.fillStyle=col;circle(c,x,y,r);c.fill()};
+const oval=(c,col,x,y,rx,ry)=>{c.fillStyle=col;c.beginPath();c.ellipse(x,y,rx,ry,0,0,7);c.fill()};
+const stroke=(c,col,w,pts)=>{c.strokeStyle=col;c.lineWidth=w;c.lineCap="round";c.beginPath();pts.forEach((p,i)=>c[i?"lineTo":"moveTo"](...p));c.stroke()};
+function princess(c,x,y,k){
+  c.save();c.translate(x,y);c.scale(k,k);
+  const HAIR="#f6cf4f",SKIN="#ffd9b8",PINK="#f48fb1";
+  oval(c,"#0003",0,60,36,7);oval(c,HAIR,0,-30,30,30);oval(c,HAIR,-24,-12,11,13);oval(c,HAIR,24,-12,11,13);
+  c.beginPath();c.moveTo(-13,-8);c.bezierCurveTo(-18,18,-44,34,-38,54);c.quadraticCurveTo(0,68,38,54);c.bezierCurveTo(44,34,18,18,13,-8);c.fillStyle=PINK;c.fill();
+  stroke(c,"#e5729b",2,[[-24,48],[-9,20]]);stroke(c,"#e5729b",2,[[24,48],[9,20]]);
+  stroke(c,PINK,9,[[-12,-2],[-24,18]]);stroke(c,PINK,9,[[12,-2],[24,18]]);
+  dot(c,SKIN,-25,21,5);dot(c,SKIN,25,21,5);oval(c,SKIN,0,-31,22,23);
+  c.beginPath();c.moveTo(-23,-31);c.bezierCurveTo(-24,-62,24,-62,23,-31);c.bezierCurveTo(14,-34,6,-40,3,-48);c.bezierCurveTo(-2,-39,-12,-33,-23,-31);c.fillStyle=HAIR;c.fill();
+  dot(c,"#3a2417",-8,-28,2.8);dot(c,"#3a2417",8,-28,2.8);oval(c,"#f5a3a3",-13,-21,4,2.5);oval(c,"#f5a3a3",13,-21,4,2.5);
+  c.beginPath();c.arc(0,-22,5,.25,Math.PI-.25);c.strokeStyle="#a8483c";c.lineWidth=2;c.stroke();
+  stroke(c,"#d4a017",7,[[-13,-54],[13,-54]]);
+  for(const [ax,ay,bx,by] of [[0,-57,0,-73],[-11,-57,-16,-68],[11,-57,16,-68]]){stroke(c,"#d4a017",3,[[ax,ay],[bx,by]]);dot(c,"#d4a017",bx,by,3.5)}
+  c.restore();
+}
+function king(c,x,y,k){
+  c.save();c.translate(x,y);c.scale(k,k);
+  const GREEN="#4aa352",DARK="#2f7a39",GOLD="#d4a017";
+  const path=(col,f)=>{c.fillStyle=col;c.beginPath();f();c.closePath();c.fill()};
+  oval(c,"#0003",0,26,24,4);
+  // rounded spikes down the back and tail, tucked behind the body
+  for(const [ax,ay,a] of [[-25,8,-.9],[-18,1,-.75],[-10,-6,-.7],[-2,-13,-.9]]){
+    c.save();c.translate(ax,ay);c.rotate(a);
+    path(GOLD,()=>{c.moveTo(-5,3);c.quadraticCurveTo(-2,-8,0,-8);c.quadraticCurveTo(2,-8,5,3)});c.restore();
+  }
+  oval(c,DARK,-6,20,5.5,7);
+  path(GREEN,()=>{c.moveTo(-34,13);c.bezierCurveTo(-22,12,-18,-6,-2,-8);c.bezierCurveTo(2,-12,1,-26,10,-25);
+    c.bezierCurveTo(22,-30,32,-22,30,-13);c.bezierCurveTo(29,-7,20,-7,16,-7);c.bezierCurveTo(15,4,18,22,3,23);c.bezierCurveTo(-12,26,-18,13,-34,13)});
+  oval(c,GOLD,5,10,8,11);
+  oval(c,GREEN,8,21,6,7);oval(c,GREEN,13,26,7,3);oval(c,GREEN,-2,26,7,3);
+  stroke(c,DARK,4.5,[[11,1],[19,5]]); // little arm
+  // horns
+  for(const [hx,hy,tx,ty] of [[8,-23,5,-34],[15,-25,16,-36]])
+    path(GOLD,()=>{c.moveTo(hx-3,hy+1);c.quadraticCurveTo(hx-4,ty+4,tx,ty);c.quadraticCurveTo(hx+4,ty+6,hx+4,hy)});
+  // open snarling jaw with fangs, narrowed yellow eye under a heavy brow
+  path("#5a1418",()=>{c.moveTo(13,-9);c.quadraticCurveTo(22,-14,30,-12);c.quadraticCurveTo(26,-3,15,-5)});
+  for(const tx of [17,21,25])path("#fff",()=>{c.moveTo(tx,-12);c.lineTo(tx+1.8,-7);c.lineTo(tx+3.6,-12)});
+  for(const tx of [18,23])path("#fff",()=>{c.moveTo(tx,-4.8);c.lineTo(tx+1.5,-8.5);c.lineTo(tx+3,-4.6)});
+  dot(c,DARK,26,-17,1.2);
+  path("#d4a017",()=>{c.moveTo(10,-21);c.lineTo(21,-18);c.quadraticCurveTo(17,-13,11,-17)});
+  oval(c,"#20070a",16,-17.6,1,2.2);
+  stroke(c,"#14361c",3.2,[[8,-24],[22,-18]]);
+  c.restore();
+}
+// the garden path is the clock: the King reaches the princess when time runs out
+function scene(){
+  const c=$("scene").getContext("2d");
+  const sky=c.createLinearGradient(0,0,0,60);sky.addColorStop(0,"#8ecae6");sky.addColorStop(1,"#d9f0e3");
+  c.fillStyle=sky;c.fillRect(0,0,540,124);
+  for(let i=0;i<10;i++)dot(c,i%2?"#3f7d4e":"#4f9460",i*60,58+(i%3)*4,26);
+  c.fillStyle="#6aab5b";c.fillRect(0,62,540,62);
+  c.fillStyle="#d8c39a";c.fillRect(0,72,540,46);
+  const end=spot(targets.size,targets.size);
+  c.beginPath();c.arc(end.x,end.y-30,20,Math.PI,0);c.strokeStyle="#2f5d38";c.lineWidth=6;c.stroke();
+  stroke(c,"#2f5d38",6,[[end.x-20,end.y-30],[end.x-20,end.y]]);stroke(c,"#2f5d38",6,[[end.x+20,end.y-30],[end.x+20,end.y]]);
+  // she runs forward with each new atom; he closes in as her lead runs out
+  const lead=FIGS[$("fig").value].t,at=spot(result&&result.won?targets.size:earned.size,targets.size),goal=at.x;
+  const ease=1-Math.pow(.94,frames);
+  herX+=(goal-herX)*ease;herY+=((earned.size?at.y:86)-herY)*ease;
+  const hisX=30+(herX-70)*(1-Math.min(1,left/(1.5*lead))),t=performance.now()/90;
+  const hop=running?Math.abs(Math.sin(t))*4:0,sprint=running&&goal-herX>2?Math.abs(Math.sin(t*1.7))*7:0;
+  const n=targets.size;
+  for(let i=1;i<=n;i++){
+    const q=spot(i,n);
+    oval(c,"#bfa77c",q.x,q.y,9,5);
+  }
+  if(!isEasy())king(c,hisX,70-hop,1.35);
+  princess(c,herX,herY-24-sprint,.4);
+  // danger: the strip flashes red when her lead is short, quicker as he closes (under 3 flashes a second)
+  if(running&&left<DANGER){
+    flashPhase+=(1+1.5*(1-left/DANGER))*Math.min(.05,(performance.now()-flashT)/1000);
+    if(flashPhase%1<.5){
+      c.fillStyle="#e0000055";c.fillRect(0,0,540,124);
+      c.strokeStyle="#ff3b30";c.lineWidth=8;c.strokeRect(4,4,532,116);
+    }
+  }else flashPhase=0;
+  flashT=performance.now();
+  retro(c);
+}
+// vintage screen: chunky pixels, a small colour palette and scanlines
+const px=document.createElement("canvas");px.width=180;px.height=42;
+function retro(c){
+  const p=px.getContext("2d",{willReadFrequently:true});
+  p.drawImage($("scene"),0,0,180,42);
+  const img=p.getImageData(0,0,180,42),d=img.data;
+  for(let i=0;i<d.length;i+=4)for(let j=0;j<3;j++)d[i+j]=Math.round(d[i+j]/51)*51;
+  p.putImageData(img,0,0);
+  c.imageSmoothingEnabled=false;c.drawImage(px,0,0,540,124);
+  c.fillStyle="#0003";for(let y=2;y<124;y+=3)c.fillRect(0,y,540,1);
+}
+function endArt(won){
+  const c=$("endArt").getContext("2d");c.clearRect(0,0,180,120);
+  if(won)princess(c,90,66,.85);else king(c,92,66,1.7);
+}
+const KING_SPEED=1.3; // how fast he eats into her lead: raise to make him faster
+const DANGER=30; // seconds of lead left when the warning starts
+let flashPhase=0,flashT=0;
+const BONUS=13; // seconds of lead gained for each ring filled for the first time
+let earned=new Set(),herX=130,herY=86;
+const spot=(i,n)=>({x:130+375*i/n,y:i%2?108:84});
+function reward(){
+  for(const k of targets)if(atoms.has(k)&&!earned.has(k)){
+    earned.add(k);left+=BONUS;say(isEasy()?"Atom in place.":"Atom in place. Princess Spin runs ahead.");
+  }
+}
+function reset(){
+  earned=new Set();herX=130;herY=86;
+  result=null;clearTimeout(popup);$("end").close();
+  const f=FIGS[$("fig").value];
+  targets=new Set(f.s.map(String));atoms=new Set();left=f.t;tip={x:270,y:180};
+  drag=false;running=false;H=4.5;lastStep=0;creep=(Math.random()<.5?-1:1)*($("mode").value==="hard"?1.25:.5)/8; // Hard drifts 2.5 times fasterbad=false;fix=-1;$("recon").disabled=true;scanP=-1;
+  $("goal").textContent=isEasy()?"Practice: fill every ring. No King, no timer.":"Fill every ring before the King reaches her.";
+  const hard=$("mode").value==="hard";newPiles(hard);snapshot(shown);
+  say("Press Start. Fetch cobalt from "+"the top left corner"+" and write the figure"+(isEasy()?". Practice run: take your time.":" before King Skyrmion catches her."));
+}
+const here=()=>(tip.x-30)/30+","+(tip.y-30)/30;
+function update(){
+  if(!running)return;
+  const k=here();
+  const crash=H<LO;
+  if(crash){
+    crashT=performance.now();bad=true;$("recon").disabled=false;blip(130,.4);H=4.5;
+    $("flash").classList.add("on");setTimeout(()=>$("flash").classList.remove("on"),120);
+    if(!drag){say("Tip crashed and damaged. It has been retracted.");return}}
+  if(!drag&&H<=hi()&&(atoms.has(k)||pileAt(k))){
+    let note_="Atom caught. Drag it, and watch the current.";
+    if(atoms.has(k))atoms.delete(k);
+    else{
+      const p=pileAt(k);p.n--;
+      if(isHard()){
+        if(p.n)note_="Atom caught. "+p.n+" left in this deposit.";
+        else{refill(p);note_="Deposit empty. A new one is in another corner: scan to find it."}
+      }
+    }
+    drag=true;lastStep=0;say(note_);
+  }else if(drag&&H>hi()){
+    drag=false;
+    if(put(k)){say("Atom returned to the reservoir.");return}
+    if(atoms.size===targets.size&&[...targets].every(t=>atoms.has(t))){
+      finish(true,"Figure complete. Princess Spin reached the gate.");return}
+    say(crash?"Tip crashed. The atom stayed where you lost it.":targets.has(k)?"Atom in place.":"Atom left off target. Catch it again to move it.");
+  }
+}
+// end of a round: one last full scan, then the verdict
+function finish(won,text){
+  running=false;drag=false;fix=-1;result={won,text};
+  snapshot(next);scanP=0;say("Final scan...");blip(500,.1);
+}
+// a rising fanfare for a win, a falling sigh for a loss
+function jingle(won){
+  if(!audio||muted)return;
+  const t=audio.currentTime+.05;
+  (won?[72,76,79,84,79,84]:[67,63,60,55]).forEach((n,i,all)=>{
+    const f=440*2**((n-69)/12),end=i===all.length-1,dur=end?.8:won?.16:.34;
+    note(audio.destination,t+i*(won?.13:.3),f,end&&!won?f*.7:f,dur,won?"sine":"triangle",won?.1:.09);
+  });
+}
+function showResult(){
+  $("endTitle").textContent=result.won?"You won!":"You lost";
+  jingle(result.won);
+  $("endText").textContent=result.text;
+  endArt(result.won);
+  say(result.text+" Press Start to play again.");
+  $("end").showModal();
+}
+function lift(d){if(running&&scanP<0&&fix<0){H=Math.max(1.5,Math.min(6,H+d*.5));update()}}
+function circle(c,x,y,r){c.beginPath();c.arc(x,y,r,0,7)}
+// electron standing waves: each atom scatters a circular wave, cos(kr)/sqrt(r)
+const land=document.createElement("canvas");land.width=270;land.height=180;
+let landKey;
+function ground(list){
+  const key=list.map(a=>a.x+","+a.y).join();
+  if(key!==landKey){
+    landKey=key;
+    const c=land.getContext("2d"),img=c.createImageData(270,180);
+    for(let j=0;j<180;j++)for(let i=0;i<270;i++){
+      let w=0;
+      for(const a of list){const d=Math.hypot(i*2-a.x,j*2-a.y);w+=Math.cos(d*.2)*Math.exp(-d/150)/Math.sqrt(1+d/12)}
+      const v=132+52*Math.tanh(w*.8),n=(j*270+i)*4;
+      img.data.set([v*1.18,v*.78,v*.54,255],n); // copper tones
+    }
+    c.putImageData(img,0,0);
+  }
+  g.drawImage(land,0,0,540,360);
+}
+// the map is a stored image: it only changes when the surface is scanned
+const shown=document.createElement("canvas"),next=document.createElement("canvas");
+shown.width=next.width=540;shown.height=next.height=360;
+let scanP=-1;
+function snapshot(target){
+  const list=sites.filter(s=>atoms.has(s.k));
+  ground(list);
+  for(const s of list)bump(s.x,s.y,14);
+  const t=target.getContext("2d");
+  t.drawImage($("stm"),0,0);
+}
+let audio,osc,vol,muted=false;
+function startSound(){
+  const A=window.AudioContext||window.webkitAudioContext;
+  if(!A)return;
+  if(!audio){
+    audio=new A();osc=audio.createOscillator();vol=audio.createGain();
+    osc.type="sine";vol.gain.value=0;osc.connect(vol).connect(audio.destination);osc.start();
+  }
+  audio.resume();
+}
+function blip(f,len){
+  if(!audio||muted)return;
+  const o=audio.createOscillator(),v=audio.createGain(),t=audio.currentTime;
+  o.type="sine";o.frequency.value=f;v.gain.setValueAtTime(.001,t);v.gain.linearRampToValueAtTime(.06,t+.012);v.gain.exponentialRampToValueAtTime(.001,t+len);
+  o.connect(v).connect(audio.destination);o.start(t);o.stop(t+len);
+}
+// pitch follows the tunneling current: it rises as the gap closes
+function hum(){
+  if(!audio)return;
+  const t=audio.currentTime,on=running&&!muted&&scanP<0&&fix<0;
+  osc.frequency.setTargetAtTime(150*Math.pow(2,(6-gap())/2.5),t,.03);
+  vol.gain.setTargetAtTime(on?(drag?.025:.01):0,t,.03);
+}
+function draw(){
+  const list=sites.filter(s=>atoms.has(s.k));
+  g.drawImage(shown,0,0);
+  if(scanP>=0){
+    const h=Math.max(1,scanP*360);
+    g.drawImage(next,0,0,540,h,0,0,540,h);
+    g.fillStyle="#fff";g.fillRect(0,h-1,540,2);
+  }
+  g.strokeStyle="#1c0d05";g.lineWidth=1.5;g.setLineDash([3,3]);
+  for(const s of sites)if(targets.has(s.k)){circle(g,s.x,s.y,12);g.stroke()}
+  g.setLineDash([]);
+  drawPiles(p=>p.seen); // a found deposit is live: atoms leave it as you take them
+  if(scanP>=0){ // a new deposit appears as the scan line reaches it
+    g.save();g.beginPath();g.rect(0,0,540,scanP*360);g.clip();drawPiles(p=>!p.seen);g.restore();
+  }
+  const s=tip;
+  if(!result){ // no crosshair over the final image
+    g.strokeStyle="#fff";g.lineWidth=1;circle(g,s.x,s.y,14);g.stroke();
+    g.beginPath();g.moveTo(tip.x,tip.y-24);g.lineTo(tip.x,tip.y+24);g.moveTo(tip.x-24,tip.y);g.lineTo(tip.x+24,tip.y);g.stroke();
+  }
+  meter();
+  scene();
+}
+let crashT=-1e4,noise=0,noiseT=0;
+// I ∝ exp(-2κ·gap), κ = 1 per Å. At V = 10 mV, 50 nA (200 kΩ) is the moving threshold measured for Co on Cu(111)
+const current=h=>50*Math.exp(-2*(h-2.5));
+// an atom under the tip (resting, source or dragged) shortens the gap by 0.5 Å
+const BUMP=.5;
+// shortest time between drag steps: closer pulls harder; a damaged tip needs twice as long
+const minWait=()=>(H<=2?150:H<=2.5?300:500)*(bad?2:1)*($("mode").value==="hard"?1:.5); // Normal waits half as long
+const gap=()=>H-(drag||atoms.has(here())||pileAt(here())?BUMP:0);
+const meterX=i=>30+480*Math.max(0,Math.min(1,Math.log10(i/.01)/5)); // 0.01 to 1000 nA
+function meter(){
+  const now=performance.now(),crash=now-crashT<700;
+  if(now-noiseT>100){noiseT=now;noise=(Math.random()*2-1)*(bad?.35:.05)}
+  const i=crash?1000:current(gap())*Math.exp(noise);
+  b.fillStyle="#1d302c";b.fillRect(0,0,540,200);
+  b.textAlign="left";b.fillStyle="#fff";b.font="700 40px sans-serif";
+  b.fillText(crash?"OVERLOAD":i.toFixed(i<1?2:i<10?1:0)+" nA",30,54);
+  const word=crash?"Crash":[drag?"Hooked":"",bad?"Tip damaged":""].filter(Boolean).join(" · ");
+  b.textAlign="right";b.font="700 26px sans-serif";b.fillStyle=crash?"#ff5a4f":bad?"#ff5a4f":"#d4a017";b.fillText(word,510,48);
+  // drag range
+  const x0=meterX(current(hi()-BUMP)),x1=meterX(current(LO-BUMP));
+  b.fillStyle="#2b3245";b.fillRect(30,86,480,44);
+  b.fillStyle=bad?"#ff5a4f":"#d4a017";b.fillRect(x0,86,x1-x0,44);
+  b.fillStyle=crash?"#ff5a4f":"#fff";b.fillRect(meterX(i)-3,76,6,64);
+  if(drag){b.fillStyle="#fff";b.fillRect(30,136,480*Math.min(1,(now-lastStep)/minWait()),5)}
+  b.font="18px sans-serif";b.fillStyle="#9ea8ba";b.textAlign="center";
+  for(const v of [.01,.1,1,10,100,1000])b.fillText(v,meterX(v),164);
+  b.textAlign="right";b.fillText("nA, log scale",510,190);
+  b.textAlign="left";b.fillText("V = 10 mV",30,190);
+}
+// how an adatom shows up in a topograph: a soft bright protrusion
+function bump(x,y,r){
+  const a=g.createRadialGradient(x,y,0,x,y,r);
+  a.addColorStop(0,"#fffdf4");a.addColorStop(.45,"#ffe2ae");a.addColorStop(1,"rgba(240,190,120,0)");
+  g.fillStyle=a;circle(g,x,y,r);g.fill();
+}
+const DIR={arrowleft:[-1,0],a:[-1,0],arrowright:[1,0],d:[1,0],arrowup:[0,-1],w:[0,-1],arrowdown:[0,1],s:[0,1]};
+const clamp=(v,m)=>Math.max(30,Math.min(m,v));
+function step(k){
+  if(scanP>=0||fix>=0)return;
+  const x=clamp(tip.x+DIR[k][0]*30,510),y=clamp(tip.y+DIR[k][1]*30,330);
+  if(drag&&atoms.has((x-30)/30+","+(y-30)/30)){say("Another atom is in the way. Go around it.");return}
+  if(drag&&(x!==tip.x||y!==tip.y)){
+    const now=performance.now();
+    if(now-lastStep<minWait()){ // too fast: the atom stays behind, the tip moves on
+      const left_=here();drag=false;
+      put(left_);
+      tip.x=x;tip.y=y;blip(200,.15);
+      if(atoms.size===targets.size&&[...targets].every(t=>atoms.has(t))){finish(true,"Figure complete. Princess Spin reached the gate.");return}
+      say("Too fast. The atom stayed behind.");return}
+    lastStep=now;blip(660,.07);
+  }
+  tip.x=x;tip.y=y;update();
+}
+addEventListener("keydown",e=>{
+  if(e.target.tagName==="SELECT"||$("tut").open)return;
+  let k=e.key.toLowerCase();
+  if(k==="s"){e.preventDefault();if(!e.repeat)$("scan").click();return}
+  if(k==="c")k="s"; // C moves down, since S now scans
+  if(k==="r"){e.preventDefault();if(!e.repeat)$("recon").click()}
+  else if(DIR[k]){e.preventDefault();step(k)}
+  else if(k==="z")lift(1);else if(k==="x")lift(-1);
+});
+for(const el of document.querySelectorAll("[data-d],[data-v]")){
+  let wait,rep;
+  const go=()=>el.dataset.d?step(el.dataset.d):lift(+el.dataset.v);
+  const stop=()=>{clearTimeout(wait);clearInterval(rep)};
+  el.onpointerdown=()=>{stop();go();wait=setTimeout(()=>rep=setInterval(go,130),300)};
+  el.onpointerup=el.onpointerleave=el.onpointercancel=stop;
+  el.oncontextmenu=e=>e.preventDefault();
+  el.onkeydown=e=>{if(e.key==="Enter")go()};
+}
+let demoStart=0;
+// a looping preview of one move: [seconds, caption, key]
+const STEPS=[[2,"Move the tip to the cobalt","→"],[1.5,"Lower the tip until the atom is hooked","X"],[2.5,"Drag it slowly to a dashed ring","←"],[1.5,"Raise the tip to leave it there","Z"],[2,"Scan to update the map","S"]];
+// why the current changes, one line per step
+const WHY=["10 mV between tip and copper drives the current. The tip is high, so little flows.",
+  "A smaller gap means much more current: about 7 times more for each ångström.",
+  "Close up, the tip pulls on the atom, which slides along the surface. It is never lifted off.",
+  "A wider gap weakens both the current and the pull, so the atom stays on the ring.",
+  "At a fixed height the current peaks over the atom. That is how the STM finds it."];
+// side view of the same moment: x matches the top view, low is 0 (raised) to 1 (dragging height)
+function sideView(i,f,x,low,drag){ // drag: {atom, why} on the second page
+  const c=$("side").getContext("2d"),ring=90,source=270;
+  const atomX=drag?drag.atom:i<2?source:i===2?x:ring;
+  if(i===4)x=30+300*f; // the scan sweeps the whole line
+  const H=4.5-1.75*low;
+  const rest=drag?[]:[source+26,source+50]; // the other two atoms of the reservoir
+  const nA=at=>current(H-BUMP*Math.max(...[atomX,...rest].map(a=>Math.exp(-(((at-a)/13)**2)))));
+  const ball=(bx,by,r,light,dark)=>{const a=c.createRadialGradient(bx-r/3,by-r/3,1,bx,by,r);a.addColorStop(0,light);a.addColorStop(1,dark);c.fillStyle=a;circle(c,bx,by,r);c.fill()};
+  c.fillStyle="#0e1716";c.fillRect(0,0,360,220);
+  for(let k=0;k<=12;k++)ball(k*30,196,16,"#d99a6c","#6e3f24"); // copper surface
+  for(const a of [atomX,...rest])ball(a,169,12,"#fff3da","#b98a4a"); // cobalt atoms
+  const apex=100+34*Math.min(low,1)+53*Math.max(0,low-1); // bottom of the last tip atom; past 1 it hits
+  if(low>0){ // tunneling glow in the gap, brighter as it narrows
+    const under=Math.abs(x-atomX)<16?157:180,a=c.createRadialGradient(x,(apex+under)/2,0,x,(apex+under)/2,28);
+    a.addColorStop(0,`rgba(255,200,60,${low*.9})`);a.addColorStop(1,"rgba(255,200,60,0)");c.fillStyle=a;circle(c,x,(apex+under)/2,28);c.fill();
+  }
+  // the bias voltage: a source wired between the tip and the copper
+  const wire=pts=>stroke(c,"#8fb8ff",2,pts);
+  wire([[x,apex-44],[x,34],[350,34],[350,108]]);wire([[350,118],[350,188]]);
+  wire([[340,108],[360,108]]);wire([[345,118],[355,118]]);
+  c.fillStyle="#8fb8ff";c.font="700 14px sans-serif";c.textAlign="right";c.fillText("10 mV",344,142);
+  for(let n=3;n>=0;n--)for(let k=0;k<=n;k++)ball(x+(k-n/2)*13,apex-7-n*11,7,"#ffffff","#5d6573"); // tip
+  if(drag&&drag.damaged)ball(x+10,apex-6,6,"#ffffff","#5d6573"); // stray atom left on the apex
+  // readout, plus the current trace while scanning
+  const v=nA(x)*(drag&&drag.damaged?Math.exp((Math.random()-.5)*.7):1);
+  c.textAlign="left";c.fillStyle="#fff";c.font="700 22px sans-serif";if(drag&&drag.crash)c.fillStyle="#ff5a4f";
+  c.fillText(drag&&drag.crash?"OVERLOAD":v.toFixed(v<10?1:0)+" nA",12,26);
+  c.font="13px sans-serif";c.fillStyle="#b4c6be";c.textAlign="right";c.fillText("side view",348,20);
+  if(i===4){
+    c.strokeStyle="#d4a017";c.lineWidth=2;c.beginPath();
+    for(let at=30;at<=x;at+=3)c[at>30?"lineTo":"moveTo"](at,88-(nA(at)-current(H))*20);
+    c.stroke();c.textAlign="left";c.fillStyle="#d4a017";c.fillText("current along the line",12,44);
+  }
+  const why=drag?drag.why:WHY[i];
+  if($("why").textContent!==why)$("why").textContent=why;
+}
+// second page: why a fast step loses the atom. The tip moves one site at a time, right to left, then returns
+let page=0;
+const ease=(t,from,len)=>Math.max(0,Math.min(1,(t-from)/len));
+function demoFast(c){
+  const t=((performance.now()-demoStart)/1000)%10,y=100;
+  let x,atom,caption,why,key="←",ready=1;
+  if(t<4){ // three slow steps: the atom has time to hop after each one
+    const n=Math.min(2,t/1.3|0),u=t-n*1.3;
+    x=270-30*(n+ease(u,0,.15));atom=270-30*(n+ease(u,.3,.3));ready=ease(u,0,.9);
+    caption="Slow steps: the atom keeps up";
+    why="The atom follows the tip's pull one lattice site at a time, and needs a moment for each hop.";
+  }else if(t<6.8){ // three quick steps: the tip is gone before the atom can hop
+    const u=t-4;
+    x=180-30*(ease(u,.1,.12)+ease(u,.35,.12)+ease(u,.6,.12));atom=180;ready=u<.1?1:ease(u,.72,.9);
+    caption="Too fast: the atom stays behind";
+    why="The tip is out of reach before the atom hops. The pull fades quickly with distance, and the current drops: that is your warning.";
+  }else{ // go back for it
+    const u=t-6.8;
+    x=90+90*ease(u,.3,1.6);atom=180;key="→";
+    caption="Go back over the atom to catch it again";
+    why="The current jumps back up over the atom. The speed limit is exaggerated for the game: in a lab, gentle dragging is rarely this touchy.";
+  }
+  c.fillStyle="#8a5c3f";c.fillRect(0,0,360,220);
+  c.strokeStyle="#0003";c.lineWidth=1;
+  for(let gx=0;gx<=360;gx+=30){c.beginPath();c.moveTo(gx,0);c.lineTo(gx,220);c.stroke()}
+  for(let gy=10;gy<=220;gy+=30){c.beginPath();c.moveTo(0,gy);c.lineTo(360,gy);c.stroke()}
+  c.setLineDash([3,3]);c.strokeStyle="#1c0d05";c.lineWidth=2;circle(c,90,y,13);c.stroke();c.setLineDash([]);
+  c.fillStyle="#ffe2ae";circle(c,atom,y,11);c.fill();
+  c.strokeStyle="#fff";c.lineWidth=1.5;circle(c,x,y,14);c.stroke();
+  c.beginPath();c.moveTo(x,y-28);c.lineTo(x,y+28);c.moveTo(x-28,y);c.lineTo(x+28,y);c.stroke();
+  // the white "safe to step" line, as under the game's meter
+  c.fillStyle="#14211f";c.fillRect(12,186,120,9);c.fillStyle="#fff";c.fillRect(12,186,120*ready,9);
+  c.font="13px sans-serif";c.textAlign="left";c.fillText(ready<1?"wait...":"safe to step",12,210);
+  c.fillStyle="#d4a017";c.fillRect(304,166,42,42);
+  c.fillStyle="#1b2130";c.font="700 22px sans-serif";c.textAlign="center";c.fillText(key,325,195);
+  sideView(2,0,x,1,{atom,why});
+  if($("demoText").textContent!==caption)$("demoText").textContent=caption;
+}
+// third page: crashing, what it does to the tip, and how to repair it
+function demoCrash(c){
+  const t=((performance.now()-demoStart)/1000)%12,x=180,y=100;
+  let low=0,key="",caption,why,damaged=false,crash=false,repair=0;
+  if(t<3){
+    low=1.43*ease(t,.4,2.4);key="X";
+    caption="Too low: the current shoots past the band";
+    why="Each step down multiplies the current. Creep can also carry the tip down while you are not looking.";
+  }else if(t<4.2){
+    low=1.43;crash=true;
+    caption="Crash! The tip hits the atom";
+    why="Tip and surface touch and exchange atoms, so the sharp end of the tip is spoiled.";
+  }else if(t<7.5){
+    damaged=true;low=ease(t,5.3,1);key=t>5.3?"X":"";
+    caption="The tip pulls back, damaged";
+    why="The reading is noisy, the safe band is narrower and you must drag more slowly. A dragged atom is left where you crashed.";
+  }else if(t<10){
+    damaged=true;key="R";repair=ease(t,7.5,2.5);
+    caption="Press R to recondition the tip";
+    why="Real experimenters repair a tip with voltage pulses or a gentle dip into bare metal. It takes time, and the King keeps coming.";
+  }else{
+    low=ease(t,10.3,.8);
+    caption="Sharp again: the full band is back";
+    why="To avoid crashing, watch the current and stop lowering once it is inside the band.";
+  }
+  c.fillStyle="#8a5c3f";c.fillRect(0,0,360,220);
+  c.strokeStyle="#0003";c.lineWidth=1;
+  for(let gx=0;gx<=360;gx+=30){c.beginPath();c.moveTo(gx,0);c.lineTo(gx,220);c.stroke()}
+  for(let gy=10;gy<=220;gy+=30){c.beginPath();c.moveTo(0,gy);c.lineTo(360,gy);c.stroke()}
+  c.fillStyle="#ffe2ae";circle(c,x,y,11);c.fill();
+  c.strokeStyle=damaged?"#ff5a4f":"#fff";c.lineWidth=1.5;circle(c,x,y,17-Math.min(low,1)*3);c.stroke();
+  c.beginPath();c.moveTo(x,y-28);c.lineTo(x,y+28);c.moveTo(x-28,y);c.lineTo(x+28,y);c.stroke();
+  // the current bar: a damaged tip has a red, narrower band
+  c.fillStyle="#14211f";c.fillRect(12,186,120,22);
+  c.fillStyle=damaged?"#ff5a4f":"#d4a017";c.fillRect(damaged?102:84,186,damaged?18:36,22);
+  c.fillStyle="#fff";c.fillRect(Math.min(128,20+low*80),182,4,30);
+  if(damaged){c.font="700 14px sans-serif";c.textAlign="left";c.fillStyle="#fff";c.fillText("Tip damaged",12,174)}
+  if(key){c.fillStyle=key==="R"?"#ff5a4f":"#d4a017";c.fillRect(304,166,42,42);
+    c.fillStyle="#1b2130";c.font="700 22px sans-serif";c.textAlign="center";c.fillText(key,325,195)}
+  if(repair){c.strokeStyle="#fff";c.lineWidth=5;c.beginPath();c.arc(325,140,13,repair*25,repair*25+4.5);c.stroke()}
+  if(crash){c.fillStyle="#e0000066";c.fillRect(0,0,360,220)}
+  sideView(2,0,x,low,{atom:x,why,damaged,crash});
+  if($("demoText").textContent!==caption)$("demoText").textContent=caption;
+}
+function setPage(n){page=n;demoStart=performance.now();$("tutTitle").textContent="Tutorial "+(n+1)+"/3"}
+function demo(){
+  const c=$("demo").getContext("2d");
+  if(page){(page===1?demoFast:demoCrash)(c);return}
+  let t=((performance.now()-demoStart)/1000)%9.5,i=0;
+  while(t>STEPS[i][0]&&i<4){t-=STEPS[i][0];i++}
+  const f=Math.min(1,t/(STEPS[i][0]*.85));
+  const ring=90,source=270,y=100;
+  const x=i===0?180+(source-180)*f:i===1?source:i===2?source+(ring-source)*f:ring;
+  const low=i===1?f:i===2?1:i===3?1-f:0; // 0 raised, 1 in the drag band
+  c.fillStyle="#8a5c3f";c.fillRect(0,0,360,220);
+  c.strokeStyle="#0003";c.lineWidth=1;
+  for(let gx=0;gx<=360;gx+=30){c.beginPath();c.moveTo(gx,0);c.lineTo(gx,220);c.stroke()}
+  for(let gy=10;gy<=220;gy+=30){c.beginPath();c.moveTo(0,gy);c.lineTo(360,gy);c.stroke()}
+  c.setLineDash([3,3]);c.strokeStyle="#1c0d05";c.lineWidth=2;circle(c,ring,y,13);c.stroke();c.setLineDash([]);
+  const atomAt=(ax,ay,rad)=>{c.fillStyle="#ffe2ae";circle(c,ax,ay,rad);c.fill()};
+  atomAt(source+11,y+8,9);atomAt(source-11,y+8,9);
+  if(i<1||(i===1&&f<.9))atomAt(source,y-11,9);
+  else atomAt(i<=2?x:ring,y,11);
+  c.fillStyle="#fff";c.font="700 13px sans-serif";c.textAlign="center";c.fillText((i<1||(i===1&&f<.9)?3:2)+"/3",source,y+34);
+  c.strokeStyle="#fff";c.lineWidth=1.5;circle(c,x,y,17-low*3);c.stroke();
+  c.beginPath();c.moveTo(x,y-28);c.lineTo(x,y+28);c.moveTo(x-28,y);c.lineTo(x+28,y);c.stroke();
+  // tunneling current bar with the drag band, laid out like the game's meter: right is more current
+  c.fillStyle="#14211f";c.fillRect(12,186,120,22);
+  c.fillStyle="#d4a017";c.fillRect(84,186,36,22);
+  c.fillStyle="#fff";c.fillRect(20+low*80,182,4,30);
+  // the key being pressed
+  c.fillStyle="#d4a017";c.fillRect(304,166,42,42);
+  c.fillStyle="#1b2130";c.font="700 22px sans-serif";c.textAlign="center";c.fillText(STEPS[i][2],325,195);
+  if(i===4){c.fillStyle="#fff";c.fillRect(0,f*220,360,3)}
+  sideView(i,f,x,low);
+  if($("demoText").textContent!==STEPS[i][1])$("demoText").textContent=STEPS[i][1];
+}
+$("more").onclick=()=>setPage((page+1)%3);
+$("help").onclick=e=>{e.target.blur();setPage(0);$("tut").showModal()};
+$("close").onclick=()=>$("tut").close();
+$("scan").onclick=e=>{
+  e.target.blur();
+  if(!running||scanP>=0||fix>=0)return;
+  if(drag){say("Leave the atom before scanning.");return}
+  snapshot(next);scanP=0;say("Scanning...");blip(500,.1);
+};
+$("recon").onclick=e=>{
+  e.target.blur();
+  if(!running||!bad||scanP>=0||fix>=0)return;
+  if(drag){say("Leave the atom before reconditioning.");return}
+  H=4.5;fix=0;say("Reconditioning the tip...");blip(300,.2);
+};
+$("start").onclick=e=>{startSound();reset();running=true;e.target.blur();say(isHard()?"Go. The top left deposit holds 3 cobalt atoms.":"Go. The cobalt is in the top left corner.")};
+$("again").onclick=()=>$("start").click();
+$("fig").onchange=$("mode").onchange=e=>{reset();e.target.blur()};
+// The game follows real elapsed time, not the number of frames drawn (same method as level 3).
+// RATE: game seconds per real second. 3 keeps the speed the game had on a 60 Hz screen.
+const RATE=3;
+let prevNow=performance.now(),frames=1; // frames: elapsed time counted in 60 Hz frames
+function loop(){
+  const now=performance.now(),wall=Math.min(.05,Math.max(0,(now-prevNow)/1000));
+  prevNow=now;frames=wall*60;
+  const dt=$("tut").open?0:wall*RATE; // the clock waits during the tutorial
+  if(running){
+    reward();
+    if(!isEasy())left-=dt*KING_SPEED*(isHard()?1.4:1);
+    if(left<=0){left=0;finish(false,"King Skyrmion caught Princess Spin.")}
+  }
+  if(scanP>=0){
+    scanP+=dt/4;
+    if(scanP>=1){scanP=-1;shown.getContext("2d").drawImage(next,0,0);piles.forEach(p=>p.seen=true);blip(800,.1);if(result)popup=setTimeout(showResult,1200);else if(running)say("Scan complete.")}
+  }
+  // height creep: slow and steady, one direction per round
+  if(running){H=Math.max(1.5,Math.min(6,H+creep*dt));update()}
+  if(fix>=0&&running){
+    fix+=dt/5;
+    if(fix>=1){fix=-1;bad=false;$("recon").disabled=true;blip(900,.15);say("Tip restored.")}
+  }
+  const busy=fix>=0,btn=$("recon");
+  if(busy!==btn.classList.contains("busy")){
+    btn.classList.toggle("busy",busy);btn.textContent=busy?"Reconditioning…":"Recondition tip (R)";
+  }
+  if($("tut").open)demo();
+  hum();draw();requestAnimationFrame(loop);
+}
+function note(bus,t,f0,f1,dur,type,level){
+  const o=audio.createOscillator(),a=audio.createGain();o.type=type;
+  o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  a.gain.setValueAtTime(.0001,t);a.gain.exponentialRampToValueAtTime(level,t+.02);a.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(a).connect(bus);o.start(t);o.stop(t+dur+.02);
+}
+// keycaps light up while their key is held
+function light(e,on){
+  const k=e.key.toLowerCase();
+  for(const el of document.querySelectorAll("[data-key]"))if(el.dataset.key.split(" ").includes(k))el.classList.toggle("on",on);
+}
+addEventListener("keydown",e=>light(e,true));
+addEventListener("keyup",e=>light(e,false));
+addEventListener("blur",()=>{for(const el of document.querySelectorAll("[data-key].on"))el.classList.remove("on")});
+reset();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
