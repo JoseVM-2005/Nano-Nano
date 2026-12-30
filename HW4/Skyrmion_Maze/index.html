@@ -21,6 +21,7 @@ h1 .info-btn{width:22px;height:22px;font-size:13px;margin:0}
 #reset{margin:0;padding:0;border:none;text-decoration:underline;color:var(--hot)}
 #msg a{color:inherit;text-decoration:underline}
 label{display:grid;grid-template-columns:1fr auto;margin-top:8px}label[hidden]{display:none}input[type=range]{grid-column:1/3;accent-color:var(--hot)}
+.ticks{grid-column:1/3;display:flex;justify-content:space-between;padding:0 6px;font-size:11px;line-height:1;opacity:.7;user-select:none}
 button{font:inherit;color:inherit;background:none;border:1px solid var(--line);padding:5px 10px;margin:8px 4px 0 0;cursor:pointer}
 output{font-variant-numeric:tabular-nums}
 .tuned-row{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;opacity:.85}
@@ -58,11 +59,12 @@ output{font-variant-numeric:tabular-nums}
 </ol></details>
 <div id="stats"></div>
 <div id="sliders"></div>
-<details style="margin-top:10px"><summary style="cursor:pointer;display:inline-block;border:1px solid var(--line);padding:5px 10px">🔊 Sound</summary>
-<label>Music volume<input type="range" id="musicVol" min="0" max="100" value="40"></label>
-<label>Effects volume<input type="range" id="fxVol" min="0" max="100" value="60"></label>
-</details>
-<div class="tuned-row">Difficulty references<span class="info-wrap"><button class="info-btn" type="button" aria-expanded="false" aria-controls="refs-pop" aria-label="Show difficulty reference values">i</button><span class="info-pop" id="refs-pop" role="tooltip" hidden><b>Difficulty references:</b><br><b>Easy:</b><br>Narrow passage width: 60nm<br>Steps per frame: 250<br>Chase speed: 5 m/s<br><b>Medium:</b><br>Narrow passage width: 56nm<br>Steps per frame: 250<br>Chase speed: 10 m/s<br><b>Hard:</b><br>Narrow passage width: 48nm<br>Steps per frame: 300<br>Chase speed: 25 m/s</span></span></div>
+<div style="margin-top:10px">
+ <button id="mute" type="button" aria-pressed="false">🔊 Mute</button>
+ <label>Music volume<input type="range" id="musicVol" min="0" max="100" value="40"></label>
+ <label>Effects volume<input type="range" id="fxVol" min="0" max="100" value="60"></label>
+</div>
+<div class="tuned-row">Difficulty references<span class="info-wrap"><button class="info-btn" type="button" aria-expanded="false" aria-controls="refs-pop" aria-label="Show difficulty reference values">i</button><span class="info-pop" id="refs-pop" role="tooltip" hidden><b>Difficulty references:</b><br><b>Easy:</b><br>Narrow passage width: 62nm<br>Steps per frame: 100<br>Chase speed: 7 m/s<br><b>Medium:</b><br>Narrow passage width: 56nm<br>Steps per frame: 120<br>Chase speed: 12 m/s<br><b>Hard:</b><br>Narrow passage width: 48nm<br>Steps per frame: 150<br>Chase speed: 25 m/s</span></span></div>
 <div class="tuned-row">Tip:<span class="info-wrap"><button class="info-btn" type="button" aria-expanded="false" aria-controls="tip-pop" aria-label="Show tip">i</button><span class="info-pop" id="tip-pop" role="tooltip" hidden><b>Current J:</b><br>3.2 (10¹¹ A/m²)<br><b>Out of plane Bz reference:</b><br>Blue Anisotropy (-1): 40–90 mT<br>Yellow Anisotropy (1): 10–30 mT</span></span></div>
 <label>Open box (no walls) <input type="checkbox" id="box"></label>
 <span id="dev"><button id="mx">Download mumax3 test</button><button id="rec">Record comparison run</button><button id="walls">Run edge tests</button><button id="copy">Copy settings</button></span>
@@ -96,6 +98,17 @@ for(const k in P){const [n,val,a,b,s]=P[k];const l=document.createElement('label
 l.dataset.key=k;
 l.innerHTML=`${n}<output>${val}</output><input type="range" min="${a}" max="${b}" step="${s}" value="${val}">`;
 const inp=l.querySelector('input'),out=l.querySelector('output');
+if(k==='level'){
+ const dl=document.createElement('datalist');
+ dl.id='level-ticks';
+ for(const val of [1,2,3]){const opt=document.createElement('option');opt.value=String(val);dl.append(opt)}
+ inp.setAttribute('list','level-ticks');
+ l.append(dl);
+ const ticks=document.createElement('div');
+ ticks.className='ticks';
+ ticks.innerHTML='<span>|</span><span>|</span><span>|</span>';
+ l.append(ticks);
+}
 inp.oninput=e=>{P[k][1]=+e.target.value;out.value=e.target.value};
 l.hidden=!DEV&&!(Array.isArray(SHOWN)&&SHOWN.includes(k));widgets.set(k,l);$('sliders').append(l)}
 if(!DEV){$('dev').hidden=true;$('box').parentElement.style.display='none'}
@@ -148,33 +161,69 @@ document.addEventListener('click',e=>{if(!e.target.closest('.info-wrap'))closeIn
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeInfos()});
 
 // Sound: everything is synthesised with Web Audio
-let ac,musicGain,fxGain,humGain,next=0,step=0;
-const TUNE=[0,null,7,5,3,null,5,null,7,null,12,10,7,null,null,null,5,null,8,7,5,null,3,null,2,null,3,5,7,null,null,null];
-const BASS=[-12,-12,-9,-5,-7,-7,-10,-5];
+let ac,musicGain,fxGain,humGain,next=0,step=0,muted=false,lastHumLevel=0;
+const A = [
+  0,null,7,5,3,null,5,null,
+  7,null,12,10,7,null,null,null,
+  5,null,8,7,5,null,3,null,
+  2,null,3,5,7,null,null,null
+];
+const B = [
+  0,null,7,8,7,null,5,null,
+  3,null,7,10,12,null,10,null,
+  8,null,10,12,10,null,7,null,
+  5,null,3,5,2,null,0,null
+];
+const TUNE = [...A, ...A, ...B];
+const BASS = [
+  -12,-12,-9,-5,-7,-7,-10,-5,
+  -12,-9,-5,-7,-5,-10,-7,-12,
+  -12,-12,-9,-5,-7,-7,-10,-5
+];
 function tone(out,semi,at,len,type,level){const o=ac.createOscillator(),g=ac.createGain();
  o.type=type;o.frequency.value=220*2**(semi/12);
  g.gain.setValueAtTime(level,at);g.gain.exponentialRampToValueAtTime(.001,at+len);
  o.connect(g).connect(out);o.start(at);o.stop(at+len)}
-function volumes(){if(!ac)return;musicGain.gain.value=$('musicVol').value/100;fxGain.gain.value=$('fxVol').value/100}
+function volumes(){
+ if(!ac)return;
+ const m=muted?0:1;
+ musicGain.gain.value=($('musicVol').value/100)*m;
+ fxGain.gain.value=($('fxVol').value/100)*m;
+}
+function syncMuteBtn(){
+ const b=$('mute');
+ b.textContent=muted?'🔇 Unmute':'🔊 Mute';
+ b.setAttribute('aria-pressed',String(muted));
+}
+$('mute').onclick=()=>{muted=!muted;syncMuteBtn();startAudio();volumes();hum(lastHumLevel)};
 function startAudio(){if(ac){ac.resume();return}
  ac=new AudioContext();musicGain=ac.createGain();fxGain=ac.createGain();humGain=ac.createGain();
  musicGain.connect(ac.destination);fxGain.connect(ac.destination);volumes();
  const o=ac.createOscillator();o.type='triangle';o.frequency.value=90;humGain.gain.value=0;
  o.connect(humGain).connect(fxGain);o.start();
  setInterval(()=>{if(next<ac.currentTime)next=ac.currentTime+.05;
-  while(next<ac.currentTime+.2){const n=TUNE[step%32];
+  while(next<ac.currentTime+.2){const n=TUNE[step%TUNE.length];
    if(n!==null)tone(musicGain,n,next,.3,'square',.08);
-   if(step%4===0)tone(musicGain,BASS[step/4%8],next,.6,'triangle',.2);
+   if(step%4===0)tone(musicGain,BASS[step/4%BASS.length],next,.6,'triangle',.2);
    next+=.18;step++}},50)}
 addEventListener('pointerdown',startAudio);addEventListener('keydown',startAudio);
 $('musicVol').oninput=$('fxVol').oninput=volumes;
-function sfx(msg){if(!ac)return;
- const play=(notes,gap,type)=>notes.forEach((n,i)=>tone(fxGain,n,ac.currentTime+i*gap,gap*2,type,.2));
- if(msg==='Go.')play([7,12],.09,'square');
- else if(msg.includes('is free'))play([0,4,7,12,7,12,16],.12,'square');
- else if(msg.includes('caught'))play([-5,-8,-12,-17],.16,'sawtooth');
- else if(msg.includes('destroyed')||msg.includes('stretched'))play([12,7,3,-2,-9],.08,'sawtooth')}
-function hum(level){if(ac)humGain.gain.setTargetAtTime(.15*level,ac.currentTime,.05)}
+function sfx(msg) {
+ if(!ac)return;
+ const play=(notes,gap,type,level=.2)=>
+  notes.forEach((n,i)=>tone(fxGain,n,ac.currentTime+i*gap,gap*2,type,level));
+ const m=msg.toLowerCase();
+ if(m.includes('go.'))play([7,12],.09,'square');
+ else if(m.includes('is free'))play([0,4,7,12,7,12,16],.12,'square');
+ else if(m.includes('caught')||m.includes('trap'))play([-5,-8,-12,-17],.16,'sawtooth');
+ else if(m.includes('crush')||m.includes('squash'))play([0,-12,-19,-24],.13,'square');
+ else if(m.includes('fall')||m.includes('void'))play([0,-3,-7,-12,-19,-24],.12,'triangle');
+ else if(m.includes('drown')||m.includes('water'))play([7,5,3,0,-5,-12],.18,'sine');
+ else if(m.includes('explode')||m.includes('blast'))play([12,0,-12,-5,-19],.07,'sawtooth');
+ else if(m.includes('timeout')||m.includes('time out'))play([0,-2,0,-2,-12],.22,'square');
+ else if(m.includes('destroyed')||m.includes('stretched'))play([12,7,3,-2,-9],.08,'sawtooth');
+}
+function hum(level){lastHumLevel=level;if(ac)humGain.gain.setTargetAtTime(muted?0:.15*level,ac.currentTime,.05)}
 
 function setMsg(html){
  sfx(html);
@@ -190,29 +239,24 @@ function gpuHelp(reason){
 const H="0,0,4,0 5,0,10,0 2,1,5,1 8,1,10,1 1,2,2,2 5,2,7,2 6,3,7,3 8,3,9,3 1,4,2,4 3,4,8,4 2,5,3,5 8,5,9,5 0,6,1,6 2,6,3,6 4,6,5,6 6,6,8,6 2,7,3,7 6,7,8,7 5,8,6,8 9,8,10,8 2,9,3,9 4,9,5,9 6,9,7,9 0,10,10,10";
 const V="0,0,0,10 1,0,1,2 1,3,1,4 1,5,1,7 1,8,1,10 2,1,2,4 2,5,2,6 2,7,2,9 3,2,3,5 3,6,3,7 3,8,3,9 4,1,4,3 4,4,4,7 4,8,4,9 5,2,5,3 5,6,5,7 5,9,5,10 6,0,6,1 6,4,6,8 7,1,7,5 7,7,7,8 7,9,7,10 8,2,8,3 8,7,8,10 9,1,9,7 9,9,9,10 10,0,10,10";
 const walls=(H+' '+V).split(' ').map(s=>s.split(',').map(Number))
- .flatMap(w=>w.join()==='8,7,8,10'?[[8,7,8,8],[8,9,8,10]]:[w]); // removed wall: second route
-walls.push([4,0,5,0]); // close the entrance
-//EXTRA WALLS REMOVED
-const REMOVE=[[1,1,1,2],[6,4,7,4]]; // one-box wall pieces to delete: [x1,y1,x2,y2]
+ .flatMap(w=>w.join()==='8,7,8,10'?[[8,7,8,8],[8,9,8,10]]:[w]);
+walls.push([4,0,5,0]);
+const REMOVE=[[1,1,1,2],[6,4,7,4]];
 walls.splice(0,walls.length,...walls.flatMap(([a,b,c,d])=>Array.from({length:c-a+d-b},(_,i)=>a===c?[a,b+i,a,b+i+1]:[a+i,b,a+i+1,b])).filter(w=>!REMOVE.some(r=>r.join()===w.join())));
-// Extra obstacles, all in grid cells (4 nm each). Changes apply on Restart.
-const NARROW=[[7,2],[2,3],[1,5],[3,8]]; // maze cells [column,row] of the narrowed stretches
-const QUAD=[0,-1,-1,1]; // anisotropy offset per quadrant: top-left, top-right, bottom-left, bottom-right
+const NARROW=[[7,2],[2,3],[1,5],[3,8]];
+const QUAD=[0,-1,-1,1];
 const hasWall=(x1,y1,x2,y2)=>walls.some(([a,b,c,d])=>a<=x1&&c>=x2&&b<=y1&&d>=y2);
 function rng(s){return()=>(s=(s*48271)%2147483647)/2147483647}
 
-// Build the magnetic film mask (0 = cutout/wall, >0 = 1 + normalized anisotropy offset)
 function mask(){const m=new Float32Array(CELLS);
  const open=$('box').checked,dB=2*v('dK')/v('Ms');
  for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){const q=(x>N/2?1:0)+(y<N/2?2:0);m[y*N+x]=open?1:1+QUAD[q]*dB}
  if(open)return m;
- const cut=(x,y)=>{m[(N-1-y)*N+x]=0}; // x,y in maze orientation (y down)
+ const cut=(x,y)=>{m[(N-1-y)*N+x]=0};
  for(const [a,b,c,d] of walls)
   for(let y=b*C;y<=d*C+1;y++)for(let x=a*C;x<=c*C+1;x++)cut(x,y);
- // narrowed stretches: thicken the two side walls
  const jamb=Math.max(0,Math.round((20-v('gap')/4)/2));
  for(const [cx,cy] of NARROW)for(let y=cy*C;y<cy*C+C+2;y++)for(let i=0;i<jamb;i++){cut(cx*C+2+i,y);cut(cx*C+C-1-i,y)}
- // spikes: at most one per maze cell, on a random wall
  const sides=[];
  for(let cy=0;cy<10;cy++)for(let cx=0;cx<10;cx++){
   const start=cx===4&&cy===0,goal=cx>=4&&cx<6&&cy>=4&&cy<6;
@@ -231,7 +275,6 @@ function mask(){const m=new Float32Array(CELLS);
   for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
    for(let j=-h;j<=h;j++){const mid=C/2+1+j,near=2+i,far=C-1-i;
     if(side<2)cut(cx*C+(side?far:near),cy*C+mid);else cut(cx*C+mid,cy*C+(side===3?far:near))}}}
- // Hand-placed spikes in specific maze cells
  for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
   for(let j=-h;j<=h;j++)cut(4*C+C/2+1+j,8*C+C-1-i)}
  for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
@@ -244,16 +287,15 @@ function mask(){const m=new Float32Array(CELLS);
   for(let j=-h;j<=h;j++)cut(6*C+C/2+1+j,5*C+C-1-i)}
  for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
   for(let j=-h;j<=h;j++)cut(6*C+C/2+1+j,8*C+C-1-i)}
- for (let i = 0; i < L; i++) {const h = Math.round(3 * (L - i) / L);
-  for (let j = -h; j <= h; j++) cut(6 * C + C - 1 - i, 3 * C + C / 2 + 1 + j)}
- for (let i = 0; i < L; i++) {const h = Math.round(3 * (L - i) / L);
-  for (let j = -h; j <= h; j++) cut(6 * C + 2 + i, 5 * C + C / 2 + 1 + j)}
-for (let i = 0; i < L; i++) {const h = Math.round(3 * (L - i) / L);
-  for (let j = -h; j <= h; j++) cut(2 * C + C / 2 + 1 + j, 9 * C + 2 + i)}
-for (let i = 0; i < L; i++) {const h = Math.round(3 * (L - i) / L);
-  for (let j = -h; j <= h; j++) cut(5 * C + C / 2 + 1 + j, 8 * C + 2 + i)}
- // EXTRA NARROW WALLS: NARROW (cx , cy)
-  for(let y=4*C;y<4*C+C+2;y++)for(let i=0;i<jamb;i++){cut(6*C+2+i,y);cut(6*C+C-1-i,y)}
+ for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
+  for(let j=-h;j<=h;j++)cut(6*C+C-1-i,3*C+C/2+1+j)}
+ for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
+  for(let j=-h;j<=h;j++)cut(6*C+2+i,5*C+C/2+1+j)}
+ for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
+  for(let j=-h;j<=h;j++)cut(2*C+C/2+1+j,9*C+2+i)}
+ for(let i=0;i<L;i++){const h=Math.round(3*(L-i)/L);
+  for(let j=-h;j<=h;j++)cut(5*C+C/2+1+j,8*C+2+i)}
+ for(let y=4*C;y<4*C+C+2;y++)for(let i=0;i<jamb;i++){cut(6*C+2+i,y);cut(6*C+C-1-i,y)}
  return m}
 
 // WGSL compute (Heun LLG solver) and fragment render shaders
@@ -263,16 +305,14 @@ const sim=shared+`
 @group(0)@binding(2) var<storage,read> m0:array<vec4f>;
 @group(0)@binding(3) var<storage,read_write> k:array<vec4f>;
 @group(0)@binding(4) var<storage,read_write> dst:array<vec4f>;
-// u.a = (exchange T, DMI T, anisotropy T, alpha); u.b = (SOT x T, SOT y T, Bz T, edge factor)
 fn nb(j:u32,m:vec3f,n:vec2f)->vec3f{let s=src[j];if(s.w>0.5){return s.xyz;}
- // free-edge boundary condition with interfacial DMI
  return m-u.b.w*(m.z*vec3f(n,0.0)-dot(m.xy,n)*vec3f(0.0,0.0,1.0));}
 fn rhs(i:u32)->vec3f{let m=src[i].xyz;
  let r=nb(i+1u,m,vec2f(1,0));let l=nb(i-1u,m,vec2f(-1,0));let t=nb(i+N,m,vec2f(0,1));let b=nb(i-N,m,vec2f(0,-1));
  var h=u.a.x*(r+l+t+b-4.0*m);
  h+=u.a.y*vec3f(r.z-l.z,t.z-b.z,-(r.x-l.x)-(t.y-b.y));
  h.z+=(u.a.z+src[i].w-1.0)*m.z+u.b.z;
- h+=cross(m,vec3f(u.b.x,u.b.y,0.0)); // damping-like spin-orbit torque
+ h+=cross(m,vec3f(u.b.x,u.b.y,0.0));
  let c=cross(m,h);
  return -(1.7595e11*${DT})/(1.0+u.a.w*u.a.w)*(c+u.a.w*cross(m,c));}
 @compute @workgroup_size(64) fn predict(@builtin(global_invocation_id) g:vec3u){let i=g.x;if(i>=N*N){return;}
@@ -289,7 +329,6 @@ const draw=shared+`
  if(s.w<0.5){return vec4f(.09,.14,.15,1);}
  let up=vec3f(.80,.84,.83);let dn=vec3f(.55,.10,.12);let mid=vec3f(.96,.70,.25);
  var c=select(mix(mid,dn,-s.z),mix(mid,up,s.z),s.z>0.0);
- // Shade quadrants by anisotropy offset (s.w - 1.0) so regions stay distinct from spin contrast
  let q=clamp((s.w-1.0)*12.0,-0.45,0.45);
  let tint=select(vec3f(-0.18,-0.06,0.22)*(-q),vec3f(0.24,0.12,-0.12)*q,q>=0.0);
  c=clamp(c*(1.0-0.25*abs(q))+tint,vec3f(0.0),vec3f(1.0));
@@ -327,7 +366,6 @@ function reset(centre){epoch++;const mk=mask(),d=new Float32Array(CELLS*4);
  dev.queue.writeBuffer(A,0,d);relax=2000;time=0;trail=[];state='relax';last=null;door=0;pos=[cx,cy];beast=[10,N-11];way=null;hideBanner();$('stats').textContent='';setMsg('Relaxing the skyrmion…')}
 $('reset').onclick=()=>reset();$('win-restart').onclick=()=>reset();$('box').onchange=()=>reset();
 
-// Keyboard & pointer-drag controls for spin-orbit torque current direction
 const keys=new Set();let drag=null;
 const map={arrowup:[0,1],w:[0,1],arrowdown:[0,-1],s:[0,-1],arrowleft:[-1,0],a:[-1,0],arrowright:[1,0],d:[1,0]};
 addEventListener('keydown',e=>{
@@ -343,7 +381,6 @@ function current(){let x=0,y=0;if(drag)[x,y]=drag;else for(const k of keys){x+=m
  return [x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a)]}
 const sot=()=>1.0546e-34*v('th')*v('J')/(2*1.602e-19*v('Ms')*v('t'));
 
-// Track skyrmion centre, diameter, Hall angle, annihilation, and castle rescue
 function analyse(f,t,cur){let n=0,W=0,X=0,Y=0;
  for(let i=0;i<CELLS;i++){const z=f[i*4+2];if(f[i*4+3]>.5&&z<0){const w=1-z;n++;W+=w;X+=w*(i%N+.5);Y+=w*(Math.floor(i/N)+.5)}}
  if(state!=='play'&&state!=='relax')return;
@@ -357,7 +394,6 @@ function analyse(f,t,cur){let n=0,W=0,X=0,Y=0;
  if(dia>60){state='lost';setMsg('Skyrmion stretched into a domain. Lower D or the field, then <a href="#restart" data-restart>Restart</a>.');return}
  if(state==='play'&&!$('box').checked&&x>4*C+2&&x<6*C&&y>N-1-6*C&&y<N-1-4*C){state='won';setMsg(`${PRISONER} is free! Rescued in ${(t*1e9).toFixed(1)} ns of simulated time.`)}}
 
-// Story layer: castle backdrop and character sprites
 const HEROINE='Princess Spin',PRISONER='Nano Knight',BEAST='King Skyrmion';
 let pos=null,beast=null,door=0;
 const shape=(g,col,pts)=>{g.fillStyle=col;g.beginPath();pts.forEach((p,i)=>g[i?'lineTo':'moveTo'](...p));g.fill()};
@@ -371,45 +407,33 @@ function drawCastle(){const g=$('castle').getContext('2d'),W=1000,T=50;
  for(let x=62;x<W-70;x+=44){box(g,'#4d5156',x,0,22,14);box(g,'#4d5156',x,W-14,22,14);box(g,'#4d5156',0,x,14,22);box(g,'#4d5156',W-14,x,14,22)}
  for(const [x,y] of [[T,T],[W-T,T],[T,W-T],[W-T,W-T]]){dot(g,'#565a60',x,y,48);dot(g,'#9aa0a6',x,y,38);
   dot(g,'#5b3f8c',x,y,27);shape(g,'#7a58b5',[[x-25,y],[x,y-25],[x+25,y]]);dot(g,'#f2c14e',x,y,5)}}
-// Princess Spin: blonde hair, pink dress, gold belt, crown
 function princess(g,x,y){
  dot(g,'#e6be4a',x,y-10,12);dot(g,'#f0c4a0',x,y-8,8);
  shape(g,'#e86fa0',[[x-5,y],[x+5,y],[x+16,y+22],[x-16,y+22]]);box(g,'#f2c14e',x-6,y+4,12,3);
  shape(g,'#ffe484',[[x-8,y-17],[x-7,y-26],[x-3,y-20],[x,y-29],[x+3,y-20],[x+7,y-26],[x+8,y-17]]);
  dot(g,'#111',x-3,y-9,1.4);dot(g,'#111',x+3,y-9,1.4)}
-// Nano Knight: red torso armor around blue chest plate, red hat + plume
-// Nano Knight: red torso armor around blue chest plate, steel helmet, beret + plume
 function knight(g,x,y){
  box(g,'#b2392b',x-13,y,26,28);box(g,'#2f5f9e',x-8,y+3,16,25);box(g,'#444d58',x-12,y+28,9,10);box(g,'#444d58',x+3,y+28,9,10);
  dot(g,'#7b848e',x,y-10,10);box(g,'#222a33',x-9,y-12,18,4);
- // Beret: tilted oval crown, soft brim band, small top nub, and plume
  g.fillStyle='#c63b2d';g.beginPath();g.ellipse(x-2,y-20,14,6,-0.12,0,7);g.fill();
- box(g,'#9e2a20',x-10,y-17,20,3);dot(g,'#c63b2d',x-3,y-26,2.2);
- }
-
-// King Skyrmion (dragon): green body with yellow belly, dorsal spines along the back/tail, horns on top of the head, and white teeth
+ box(g,'#9e2a20',x-10,y-17,20,3);dot(g,'#c63b2d',x-3,y-26,2.2)}
 function dino(g,x,y,dir){g.save();g.translate(x,y);g.scale(dir,1);
  shape(g,'#f2c94c',[[-32,14],[-10,-4],[-4,16]]);dot(g,'#3f8f45',-2,6,15);
  box(g,'#f2c94c',-9,16,7,10);box(g,'#f2c94c',4,16,7,10);box(g,'#f2c94c',3,-16,13,22);box(g,'#3f8f45',5,-22,24,15);box(g,'#D1AC52',14,-15,15,9);
  dot(g,'#f2c94c',3,10,11);dot(g,'#D1AC52',3,10,8);dot(g,'#fff',14,-18,4);dot(g,'#111',15,-18,2);
- // White teeth under the snout
  for(const tx of [16,22])shape(g,'#ffffff',[[tx,-7],[tx+4,-7],[tx+2,-2]]);
- // Horns on top of the head
  shape(g,'#f2c94c',[[6,-22],[3,-30],[11,-22]]);
  shape(g,'#f2c94c',[[14,-22],[13,-29],[19,-22]]);
- // Spikes along the back and tail
  shape(g,'#f2c94c',[[-22,4],[-19,-3],[-15,1]]);
  shape(g,'#f2c94c',[[-14,-2],[-11,-10],[-7,-4]]);
  shape(g,'#f2c94c',[[-6,-6],[-3,-14],[1,-8]]);
  g.restore()}
-
-
 function overlay(cur){const s=888/N,pt=(x,y)=>[x*s,(N-y)*s];h.clearRect(0,0,888,888);
  const story=!$('box').checked,a=(4*C+2)*s,w=(2*C-2)*s;
  h.strokeStyle='#17606e';h.lineWidth=2;h.beginPath();trail.forEach((p,i)=>h[i?'lineTo':'moveTo'](...pt(...p)));h.stroke();
  if(story){knight(h,a+w/2,a+w/2-8);label(h,PRISONER,a+w/2,a+w-10);
   if(state==='won'){door=Math.min(1,door+.02);if(door>=1&&!bannerShown){bannerShown=true;$('win-banner').hidden=false}}
-  else door=0; // bars lift after the rescue, then show banner once fully open
+  else door=0;
   const len=w*(1-door);for(let x=a+8;x<a+w;x+=25)box(h,'#3a3f45cc',x,a,6,len);
   if(len>6){box(h,'#2b2f34',a,a,w,7);box(h,'#2b2f34',a,a+len-7,w,7)}}
  if(pos&&story){const [px,py]=pt(...pos),up=py>90?-1:1,ty=py+up*48;
@@ -419,12 +443,11 @@ function overlay(cur){const s=888/N,pt=(x,y)=>[x*s,(N-y)*s];h.clearRect(0,0,888,
  h.strokeStyle='#b2392b';h.lineWidth=5;h.beginPath();h.moveTo(70,70);h.lineTo(70+50*cur[0],70-50*cur[1]);h.stroke();
  h.beginPath();h.arc(70+50*cur[0],70-50*cur[1],7,0,7);h.stroke()}
 
-// Shortest-path corridor navigation for King Skyrmion
 let way=null;
 const cellOf=([x,y])=>[x-1,N-1-y].map(u=>Math.max(0,Math.min(9,Math.floor(u/C))));
 const centre=([c,r])=>[c*C+C/2+1,N-1-r*C-C/2];
 const linked=([a,b],[c,d])=>a!==c?!hasWall(Math.max(a,c),b,Math.max(a,c),b+1):!hasWall(a,Math.max(b,d),a+1,Math.max(b,d));
-function nextCell(from,to){const seen=new Map([[to.join(),to]]),q=[to]; // search backwards from the target
+function nextCell(from,to){const seen=new Map([[to.join(),to]]),q=[to];
  for(const c of q)for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const n=[c[0]+dx,c[1]+dy];
   if(n.some(u=>u<0||u>9)||seen.has(n.join())||!linked(c,n))continue;
   if(n.join()===from.join())return c;
@@ -440,7 +463,6 @@ function chase(dt){if(!beast||!pos||$('box').checked)return;
  if(d<=step){beast=[...t];way=null}else beast=[beast[0]+dx/d*step,beast[1]+dy/d*step]}
 
 function setUniforms(cur){const Ms=v('Ms'),a=sot();
- // sigma = current direction x z
  dev.queue.writeBuffer(uni,0,new Float32Array([2*v('A')/(Ms*DX*DX),v('D')/(Ms*DX),2*Keff()/Ms,v('al'),
   a*cur[1],-a*cur[0],v('Bz'),DX*v('D')/(2*v('A'))]))}
 function encodeSteps(enc,n){const cp=enc.beginComputePass();
@@ -449,7 +471,6 @@ function encodeSteps(enc,n){const cp=enc.beginComputePass();
  cp.end()}
 function save(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;a.click()}
 
-// Benchmark measurement & mumax3 comparison exporters
 const read2=buf(size,U.MAP_READ|U.COPY_DST);
 const measure = f => {
  let n=0,W=0,X=0,Y=0,XX=0,YY=0,XY=0;
@@ -457,79 +478,48 @@ const measure = f => {
   const z=f[i*4+2];
   if(f[i*4+3]>.5 && z<0){
    const w=1-z,x=i%N+.5,y=Math.floor(i/N)+.5;
-   n++;W+=w;X+=w*x;Y+=w*y;
-   XX+=w*x*x;YY+=w*y*y;XY+=w*x*y;
+   n++;W+=w;X+=w*x;Y+=w*y;XX+=w*x*x;YY+=w*y*y;XY+=w*x*y;
   }
  }
  if(!W)return Array(9).fill(NaN);
-
  const cx=X/W,cy=Y/W;
  const cxx=XX/W-cx*cx,cyy=YY/W-cy*cy,cxy=XY/W-cx*cy;
  const root=Math.hypot(cxx-cyy,2*cxy);
- const lmax=Math.max(0,(cxx+cyy+root)/2);
- const lmin=Math.max(0,(cxx+cyy-root)/2);
- const major=Math.sqrt(lmax)*DX*1e9;
- const minor=Math.sqrt(lmin)*DX*1e9;
+ const major=Math.sqrt(Math.max(0,(cxx+cyy+root)/2))*DX*1e9;
+ const minor=Math.sqrt(Math.max(0,(cxx+cyy-root)/2))*DX*1e9;
  const diameter=2*Math.sqrt(n/Math.PI)*DX*1e9;
  const ellipticity=major/minor;
  const angle=.5*Math.atan2(2*cxy,cxx-cyy)*180/Math.PI;
-
- // Topological charge using central finite differences
  let Q=0;
  const valid=i=>f[i*4+3]>.5;
  for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){
   const i=y*N+x;
-  if(!valid(i)||!valid(i-1)||!valid(i+1)||
-     !valid(i-N)||!valid(i+N))continue;
-
+  if(!valid(i)||!valid(i-1)||!valid(i+1)||!valid(i-N)||!valid(i+N))continue;
   const m=[f[i*4],f[i*4+1],f[i*4+2]];
-  const dx=[0,1,2].map(j=>
-   (f[(i+1)*4+j]-f[(i-1)*4+j])/(2*DX));
-  const dy=[0,1,2].map(j=>
-   (f[(i+N)*4+j]-f[(i-N)*4+j])/(2*DX));
-
-  const cross=[
-   dx[1]*dy[2]-dx[2]*dy[1],
-   dx[2]*dy[0]-dx[0]*dy[2],
-   dx[0]*dy[1]-dx[1]*dy[0]
-  ];
-  Q+=(m[0]*cross[0]+m[1]*cross[1]+m[2]*cross[2])
-     *DX*DX/(4*Math.PI);
+  const dx=[0,1,2].map(j=>(f[(i+1)*4+j]-f[(i-1)*4+j])/(2*DX));
+  const dy=[0,1,2].map(j=>(f[(i+N)*4+j]-f[(i-N)*4+j])/(2*DX));
+  const cross=[dx[1]*dy[2]-dx[2]*dy[1],dx[2]*dy[0]-dx[0]*dy[2],dx[0]*dy[1]-dx[1]*dy[0]];
+  Q+=(m[0]*cross[0]+m[1]*cross[1]+m[2]*cross[2])*DX*DX/(4*Math.PI);
  }
-
- return [
-  (cx-N/2)*DX*1e9,(cy-N/2)*DX*1e9,
-  diameter,major,minor,ellipticity,angle,n,Q
- ];
+ return [(cx-N/2)*DX*1e9,(cy-N/2)*DX*1e9,diameter,major,minor,ellipticity,angle,n,Q];
 };
 
 $('rec').onclick=async()=>{const was=$('box').checked;$('box').checked=true;reset(true);state='record';$('rec').disabled=true;
 const run=async(n,cur)=>{
- setUniforms(cur);
- const enc=dev.createCommandEncoder();
- encodeSteps(enc,n);
- enc.copyBufferToBuffer(A,0,read2,0,size);
- dev.queue.submit([enc.finish()]);
+ setUniforms(cur);const enc=dev.createCommandEncoder();encodeSteps(enc,n);
+ enc.copyBufferToBuffer(A,0,read2,0,size);dev.queue.submit([enc.finish()]);
  await read2.mapAsync(GPUMapMode.READ);
- const result=measure(new Float32Array(read2.getMappedRange()));
- read2.unmap();
- return result;
+ const result=measure(new Float32Array(read2.getMappedRange()));read2.unmap();return result;
 };
-
 let csv='t_ns,x_nm,y_nm,diameter_nm,major_sigma_nm,minor_sigma_nm,ellipticity,axis_angle_deg,negative_cells,topological_charge\n';
 csv+='0,'+(await run(2000,[0,0])).join()+'\n';
-
-for(let k=1;k<=30;k++){
- setMsg(`Recording ${k} of 30…`);
- csv+=(k/10)+','+(await run(500,[1,0])).join()+'\n';
-}
+for(let k=1;k<=30;k++){setMsg(`Recording ${k} of 30…`);csv+=(k/10)+','+(await run(500,[1,0])).join()+'\n'}
 save('game_run.csv',csv);$('box').checked=was;$('rec').disabled=false;reset()};
 
-// Edge and annihilation tests. Geometry is defined once and used by both the game and mumax3.
 const WALL=[[130,219,0,219]];
 const SPIKE=WALL.concat(Array.from({length:7},(_,i)=>{const h=Math.round(3*(7-i)/7);return [129-i,129-i,110-h,110+h]}));
 const TESTS=[['wall_J100',1,WALL],['wall_J150',1.5,WALL],['wall_J250',2.5,WALL],['wall_J350',3.5,WALL],['spike_J250',2.5,SPIKE]];
-const CUR=[0,-1]; // current along -y drives the skyrmion towards +x (Hall angle of about 90 deg at these settings)
+const CUR=[0,-1];
 const mxScript=rects=>`SetGridSize(220, 220, 1)
 SetCellSize(4e-9, 4e-9, ${v('t')})
 g := Universe()
@@ -568,13 +558,12 @@ $('walls').onclick=async()=>{const was=$('box').checked,J=P.J[1];$('box').checke
 $('copy').onclick=()=>{const t='const TUNED='+JSON.stringify(Object.fromEntries(Object.keys(P).map(k=>[k,P[k][1]])))+';';
  navigator.clipboard.writeText(t).then(()=>setMsg('Settings copied.'),()=>save('settings.txt',t))};
 
-let prevNow = performance.now(), owed = 0; // owed: steps still to be simulated
-
+let prevNow = performance.now(), owed = 0;
 function frame(){
  const now = performance.now();
  const rawDt = Math.max(0, (now - prevNow) / 1000);
  prevNow = now;
- const wallDt = Math.min(rawDt, 0.05); // avoids a jump after a stall or a hidden tab
+ const wallDt = Math.min(rawDt, 0.05);
 
  if(state==='record'){requestAnimationFrame(frame);return}
  const on=state==='play',cur=on?current():[0,0];
@@ -585,7 +574,7 @@ function frame(){
  let n = 0;
  if(state!=='lost'&&state!=='won'){
   owed += spfCap * 60 * wallDt;
-  n = 2 * Math.floor(owed / 2); // even so output lands in buffer A
+  n = 2 * Math.floor(owed / 2);
   owed -= n;
  }
 
@@ -594,7 +583,7 @@ function frame(){
  else if(on){
   const simDt = n * DT;
   time += simDt;
-  chase(simDt); // matches simulated-time units instead of wallDt
+  chase(simDt);
  }
 
  const r=enc.beginRenderPass({colorAttachments:[{view:ctx.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store'}]});
@@ -605,16 +594,13 @@ function frame(){
  overlay(cur);
  dev.queue.onSubmittedWorkDone().then(()=>requestAnimationFrame(frame))}
 
-
-
-// Same physics and protocol in mumax3
 $('mx').onclick=()=>save('track_test.mx3',`SetGridSize(220, 220, 1)
 SetCellSize(4e-9, 4e-9, ${v('t')})
 EnableDemag = false
 Msat = ${v('Ms')}
 Aex = ${v('A')}
 Dind = ${v('D')}
-Ku1 = ${Keff()}  // effective anisotropy. With EnableDemag = true use ${v('Ku')} instead
+Ku1 = ${Keff()}
 anisU = vector(0, 0, 1)
 alpha = ${v('al')}
 B_ext = vector(0, 0, ${v('Bz')})
@@ -623,7 +609,6 @@ Run(0.4e-9)
 t = 0
 OutputFormat = OVF2_TEXT
 AutoSave(m, 100e-12)
-// SOT for current along +x
 AddFieldTerm(Mul(Const(${sot()}), Cross(m, ConstVector(0, -1, 0))))
 Run(3e-9)
 `);
@@ -631,3 +616,4 @@ Run(3e-9)
 drawCastle();reset();frame()}
 main().catch(e=>gpuHelp('Error: '+e.message));
 </script></body></html>
+
