@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Princess Spin - Level 1: The Bragg Cloak</title>
+<style>
+body{margin:0;background:#14211f;color:#eef4ea;font:15px/1.45 "Segoe UI",system-ui,sans-serif;display:flex;justify-content:center}
+main{width:min(960px,100%);padding:12px;box-sizing:border-box}
+h1{font:600 24px Georgia,serif;margin:0 0 8px}
+canvas{display:block;width:100%;height:auto;border-radius:10px}
+#bar{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px}
+#controls{flex:1 1 320px}
+#spec{flex:1 1 360px;max-width:100%}
+input[type=range]{width:100%;height:34px;accent-color:#e9c46a}
+input[type=range]:disabled{opacity:.3}
+input[type=range]:enabled{outline:3px solid #2bb24c;border-radius:8px;accent-color:#2bb24c}
+button{font:600 16px inherit;background:#e9c46a;color:#222;border:0;border-radius:8px;padding:9px 18px;cursor:pointer}
+button:disabled{opacity:.35;cursor:default}
+select{font:inherit;padding:4px;margin:4px 0 8px;max-width:100%}
+#msg{font-size:17px;font-weight:600;min-height:3em;margin:0 0 4px}
+details{margin-top:10px;opacity:.9}
+#video iframe{width:100%;aspect-ratio:960/500;border:0;border-radius:10px;display:block}
+#video a.play{display:block;margin:8px 0;padding:18px;text-align:center;background:#e9c46a;color:#14211f;border-radius:10px;font-weight:700;font-size:20px;text-decoration:none}
+</style></head><body><main>
+<h1>Level 1: The Bragg Cloak</h1><!-- version 38 -->
+<canvas id="scene" width="960" height="500" aria-label="Garden path"></canvas>
+<div id="video" hidden></div>
+<div id="bar">
+ <div id="controls">
+  <p id="msg" aria-live="polite"></p>
+  <label for="d">Stretch the cloak: <b id="dv"></b></label>
+  <input id="d" type="range" min="72.5" max="97.5" step="0.25" value="82" disabled>
+  <label>Difficulty <select id="diff">
+   <option value="easy">Easy</option>
+   <option value="medium" selected>Medium</option>
+   <option value="hard">Hard</option></select></label><br>
+  <button id="go">Start</button>
+  <button id="restart" type="button">Restart</button>
+  <button id="mute" type="button" aria-pressed="false">Sound: on</button>
+ </div>
+ <canvas id="spec" width="460" height="190" aria-label="Reflection spectrum of the cloak"></canvas>
+</div>
+<details><summary>How the cloak works</summary>
+<p>The dress is a Bragg reflector: 20 pairs of two chitin-like layers (n₁ = 1.59, n₂ = 1.67). Reflections from all the interfaces add in phase at λ = 2(n₁d₁ + n₂d₂). Thicker layers reflect redder light. Each layer is a quarter of a wavelength thick (n₁d₁ = n₂d₂).</p>
+<p>The graph is computed with the transfer-matrix method (light straight on). The King's colour is computed for the same reflector with the CIE 1931 observer, with brightness boosted for the screen. That the cloak can be stretched is a game assumption.</p>
+<p>You lose 1% per nanometre between the peak the King sees and his colour. Each gate has a pass mark, and the mean of the five must reach a higher one; both depend on the difficulty. After each gate your dress takes the colour you picked, as he saw it, so you can compare it with his. On Medium at the last gate, and on Hard at every gate, he looks from an angle θ: the peak moves to λ cos θ' (Snell: sin θ = n sin θ', with θ' inside the layer), so it looks bluer.</p></details>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const N1=1.59,N2=1.67,PAIRS=20,N0=1,NS=1.59;
+const ROUNDS=5,SHOW=3,PLAY=5;
+const LEVELS={easy:{pass:50,mean:70,tilted:"never"},medium:{pass:70,mean:80,tilted:"last"},hard:{pass:50,mean:70,tilted:"always"}};
+let PASS=70,MEAN=80,TILTED="never",kingT=0;
+
+/* ---------- physics: transfer matrix at normal incidence ---------- */
+// angle of the light inside a layer, for a viewer at "deg" in air
+const cosIn=(n,deg)=>Math.sqrt(1-(Math.sin(deg*Math.PI/180)/n)**2);
+// what a viewer at "deg" sees of a straight-on peak (the two layers have equal n*d)
+const tilt=deg=>(cosIn(N1,deg)+cosIn(N2,deg))/2;
+// unpolarised light: average of the two polarisations
+const reflectance=(lambda,d1,deg=0)=>(oneWave(lambda,d1,deg,false)+oneWave(lambda,d1,deg,true))/2;
+function oneWave(lambda,d1,deg,isP){
+  const eta=n=>isP?n/cosIn(n,deg):n*cosIn(n,deg),e0=eta(N0),eS=eta(NS);
+  const d2=d1*N1/N2;
+  // characteristic matrix [[a, i b],[i c, d]] stays in this form
+  let a=1,b=0,c=0,d=1;
+  for(let p=0;p<PAIRS;p++)for(const [n,t] of [[N1,d1],[N2,d2]]){
+    const ph=2*Math.PI*n*t*cosIn(n,deg)/lambda,co=Math.cos(ph),s=Math.sin(ph),m=eta(n);
+    const A=a*co-b*m*s, B=a*s/m+b*co, C=c*co+d*m*s, D=-c*s/m+d*co;
+    a=A;b=B;c=C;d=D;
+  }
+  // r = (n0 B - C) / (n0 B + C), B = a + i b ns, C = i c + d ns
+  const numRe=e0*a-d*eS, numIm=e0*b*eS-c;
+  const denRe=e0*a+d*eS, denIm=e0*b*eS+c;
+  return (numRe*numRe+numIm*numIm)/(denRe*denRe+denIm*denIm);
+}
+const bragg=d1=>4*N1*d1;                 // 2(n1 d1 + n2 d2)
+const thicknessFor=l=>l/(4*N1);
+
+/* CIE 1931 colour matching, multi-Gaussian fit (Wyman, Sloan and Shirley, 2013) */
+const g=(x,m,s1,s2)=>Math.exp(-.5*((x-m)/(x<m?s1:s2))**2);
+function colour(d1,deg=0){
+  let X=0,Y=0,Z=0;
+  for(let l=380;l<=780;l+=4){
+    const R=reflectance(l,d1,deg);
+    X+=R*(1.056*g(l,599.8,37.9,31)+.362*g(l,442,16,26.7)-.065*g(l,501.1,20.4,26.2));
+    Y+=R*(.821*g(l,568.8,46.9,40.5)+.286*g(l,530.9,16.3,31.1));
+    Z+=R*(1.217*g(l,437,11.8,36)+.681*g(l,459,26,13.8));
+  }
+  let rgb=[3.2406*X-1.5372*Y-.4986*Z,-.9689*X+1.8758*Y+.0415*Z,.0557*X-.204*Y+1.057*Z].map(v=>Math.max(0,v));
+  const m=Math.max(...rgb)||1;
+  rgb=rgb.map(v=>v/m).map(v=>Math.round(255*(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055)));
+  return `rgb(${rgb})`;
+}
+
+/* ---------- sound: everything is synthesised, no audio files ---------- */
+let ac=null,muted=false,lastSweep=0,lastTick=0,prevD=82;
+function audio(){
+  if(!ac){const C=window.AudioContext||window.webkitAudioContext;if(C)ac=new C()}
+  if(ac&&ac.state==="suspended")ac.resume();
+}
+// one note that glides from f0 to f1
+function tone(f0,f1,dur,type="sine",vol=.15,delay=0){
+  if(!ac||muted)return;
+  const t=ac.currentTime+delay,o=ac.createOscillator(),a=ac.createGain();
+  o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  a.gain.setValueAtTime(.0001,t);a.gain.exponentialRampToValueAtTime(vol,t+.02);a.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(a).connect(ac.destination);o.start(t);o.stop(t+dur+.02);
+}
+// Doppler-like swoop: up towards blue (shorter wavelength), down towards red
+function sweep(blue){
+  const now=performance.now();if(now-lastSweep<90)return;lastSweep=now;
+  blue?tone(420,900,.16,"triangle",.14):tone(420,190,.16,"triangle",.18);
+}
+// timer tick: the gap shrinks from 0.6 s to 0.1 s as time runs out
+function tick(now,left){
+  if(now-lastTick<1000*(.1+.5*left/PLAY))return;lastTick=now;
+  const f=left<1.5?1500:1050;tone(f,f,.05,"square",.06);
+}
+// whistle: "you may move now"
+function whistle(){
+  if(!ac||muted)return;
+  const t=ac.currentTime,o=ac.createOscillator(),a=ac.createGain(),v=ac.createOscillator(),d=ac.createGain();
+  o.frequency.setValueAtTime(1300,t);o.frequency.exponentialRampToValueAtTime(2500,t+.15);
+  v.frequency.value=28;d.gain.value=110;v.connect(d).connect(o.frequency);
+  a.gain.setValueAtTime(.0001,t);a.gain.exponentialRampToValueAtTime(.045,t+.04);
+  a.gain.setValueAtTime(.045,t+.4);a.gain.exponentialRampToValueAtTime(.0001,t+.55);
+  o.connect(a).connect(ac.destination);o.start(t);v.start(t);o.stop(t+.57);v.stop(t+.57);
+}
+// a grunt: low buzzy voice, roughened by a fast flutter, through a "throat" filter that closes
+function grunt(f,dur,vol,delay=0){
+  if(!ac||muted)return;
+  const t=ac.currentTime+delay,o=ac.createOscillator(),lfo=ac.createOscillator(),depth=ac.createGain(),lp=ac.createBiquadFilter(),a=ac.createGain();
+  o.type="sawtooth";o.frequency.setValueAtTime(f*1.25,t);o.frequency.exponentialRampToValueAtTime(f*.65,t+dur);
+  lfo.frequency.value=32;depth.gain.value=f*.18;lfo.connect(depth).connect(o.frequency);
+  lp.type="lowpass";lp.Q.value=7;lp.frequency.setValueAtTime(750,t);lp.frequency.exponentialRampToValueAtTime(260,t+dur);
+  a.gain.setValueAtTime(.0001,t);a.gain.exponentialRampToValueAtTime(vol,t+.03);a.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(lp).connect(a).connect(ac.destination);o.start(t);lfo.start(t);o.stop(t+dur+.02);lfo.stop(t+dur+.02);
+}
+function sigh(){ // the King lets out his breath: soft filtered noise, falling
+  if(!ac||muted)return;
+  const t=ac.currentTime+.05,dur=1.1,buf=ac.createBuffer(1,Math.ceil(ac.sampleRate*dur),ac.sampleRate),n=buf.getChannelData(0);
+  for(let i=0;i<n.length;i++)n[i]=Math.random()*2-1;
+  const src=ac.createBufferSource(),bp=ac.createBiquadFilter(),a=ac.createGain();
+  src.buffer=buf;bp.type="bandpass";bp.Q.value=1.2;bp.frequency.setValueAtTime(1100,t);bp.frequency.exponentialRampToValueAtTime(350,t+dur);
+  a.gain.setValueAtTime(.0001,t);a.gain.exponentialRampToValueAtTime(.22,t+.2);a.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  src.connect(bp).connect(a).connect(ac.destination);src.start(t);
+}
+function reaction(mood){
+  if(mood==="caught"){grunt(120,1.1,.4);grunt(83,1.1,.3,.03)} // failed: furious
+  else if(mood==="suspects")grunt(150,.3,.18);                // passed, below the mean
+  else sigh();                                                // at or above the mean
+}
+
+/* ---------- background music: two original loops, synthesised ---------- */
+const HZ=n=>440*2**((n-69)/12); // MIDI note number to frequency
+// garden: a light tune (0 = rest) over a slow bass, 32 steps
+const TUNE=[76,0,79,81,79,0,76,72, 74,0,76,79,74,0,0,0, 72,0,76,79,84,0,81,79, 76,74,72,74,72,0,0,0];
+const BASS=[48,55,52,55, 53,57,55,59, 48,55,53,57, 55,59,48,55];
+let music=null; // {mode, bus, next, step}
+function note(bus,t,f0,f1,dur,type,vol){
+  const o=ac.createOscillator(),a=ac.createGain();o.type=type;
+  o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  a.gain.setValueAtTime(.0001,t);a.gain.exponentialRampToValueAtTime(vol,t+.02);a.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(a).connect(bus);o.start(t);o.stop(t+dur+.02);
+}
+function playStep(m){
+  const t=m.next,i=m.step++;
+  if(m.mode==="garden"){
+    const n=TUNE[i%32];if(n)note(m.bus,t,HZ(n),HZ(n),.34,"triangle",.07);
+    if(i%2===0)note(m.bus,t,HZ(BASS[(i/2)%16]),HZ(BASS[(i/2)%16]),.55,"sine",.07);
+    if(i%32===13||i%32===29)for(let k=0;k<3;k++)note(m.bus,t+k*.09,2300,3100,.06,"sine",.03); // a bird
+    m.next+=.28;
+  }else{ // waiting: a tick-tock pair and a held note that creeps upwards
+    note(m.bus,t,HZ(i%2?57:64),HZ(i%2?57:64),.22,"triangle",.13);
+    if(i%2===0)note(m.bus,t,HZ(69+i/2),HZ(69+i/2),.9,"sine",.05);
+    m.next+=.5;
+  }
+}
+setInterval(()=>{
+  if(!ac||ac.state!=="running")return;
+  const mode=muted||phase==="play"||phase==="video"?null:phase==="show"?"wait":"garden"; // during "play" the timer ticks take over
+  if((music&&music.mode)!==mode){
+    if(music){const g=music.bus.gain;g.setTargetAtTime(0,ac.currentTime,.05);const old=music.bus;setTimeout(()=>old.disconnect(),400)}
+    music=null;
+    if(mode){const bus=ac.createGain();bus.connect(ac.destination);music={mode,bus,next:ac.currentTime+.05,step:0}}
+  }
+  if(music){
+    if(music.next<ac.currentTime)music.next=ac.currentTime+.05; // tab was in the background
+    while(music.next<ac.currentTime+.25)playStep(music);
+  }
+},60);
+// browsers only allow sound after the first click or key press
+addEventListener("pointerdown",audio);addEventListener("keydown",audio);
+
+/* ---------- game state ---------- */
+let phase="idle",round=0,scores=[],target=530,t0=0,score=0,angle=0,dressCol=null,px=60,py=360,last=0;
+const gateCols=[]; // what the King saw at each gate
+const gateX=i=>170+i*150,keys=new Set();
+const ARROWS={arrowup:"w",arrowleft:"a",arrowdown:"s",arrowright:"d"};
+const moveKey=e=>{const k=e.key.toLowerCase();return ARROWS[k]||(k.length===1&&"wasd".includes(k)?k:null)};
+addEventListener("keydown",e=>{
+  const k=moveKey(e);if(!k||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.target.id==="diff"&&phase!=="idle")e.target.blur();
+  if(e.key.startsWith("Arrow")&&(phase==="play"||e.target.id==="diff"))return; // arrows tune the slider / pick the difficulty
+  e.preventDefault();
+  if(phase==="idle")btn.onclick(); // moving starts the game
+  keys.add(k);
+});
+addEventListener("keydown",e=>{
+  if(phase==="room"&&(e.key===" "||e.key==="Enter")&&e.target.tagName!=="BUTTON"){e.preventDefault();openChest()}
+});
+addEventListener("keyup",e=>keys.delete(moveKey(e)));addEventListener("blur",()=>keys.clear());
+const slider=$("d"),btn=$("go"),msg=$("msg");
+
+function updateDress(){
+  const d1=+slider.value;
+  $("dv").textContent=`${d1.toFixed(2)} nm and ${(d1*N1/N2).toFixed(2)} nm`;
+  drawSpectrum(d1);
+}
+slider.oninput=()=>{const d=+slider.value;if(d!==prevD)sweep(d<prevD);prevD=d;updateDress()};
+
+function startRound(){
+  dressCol=null;
+  btn.hidden=true;
+  // target peak between 470 and 600 nm (hue changes too little outside), different from the last one
+  angle=TILTED==="always"||TILTED==="last"&&round===ROUNDS-1?35+Math.round(Math.random()*30):0;
+  kingT=performance.now();
+  const top=angle?Math.min(600,650*tilt(angle)):600; // must stay reachable with the slider
+  const gap=Math.min(35,(top-470)/3); // smaller when a steep angle narrows the range
+  let next;do next=470+Math.random()*(top-470);while(Math.abs(next-target)<gap);
+  target=next;
+  // the slider covers 460-620 nm; at an angle it must reach 650 nm to compensate
+  const hi=angle?650:620;slider.max=angle?102.25:97.5;
+  let start;do start=461+Math.random()*(hi-462);while(Math.abs(start-target/tilt(angle))<40);
+  slider.value=thicknessFor(start);prevD=+slider.value;updateDress();
+  phase="show";t0=performance.now();
+  slider.disabled=true;keys.clear();
+  msg.textContent=`Gate ${round+1} of ${ROUNDS}. Remember the King's colour!`;
+}
+function lock(){
+  if(phase!=="play")return;
+  const mine=bragg(+slider.value)*tilt(angle); // the peak as the King sees it
+  score=Math.max(0,100-Math.abs(mine-target));
+  score=Math.floor(score);
+  scores.push(score);
+  slider.disabled=true;slider.blur();
+  const avgNow=scores.reduce((a,b)=>a+b,0)/scores.length,last=scores.length===ROUNDS;
+  reaction(score<PASS||last&&avgNow<MEAN?"caught":!last&&score<MEAN?"suspects":"relieved");
+  dressCol=colour(+slider.value,angle); // the dress shows what the King saw
+  gateCols[scores.length-1]=dressCol; // the gate takes it too (angled on Hard)
+  const detail=angle?`${score}% match (you chose ${bragg(+slider.value).toFixed(0)} nm; at ${angle}° he saw ${mine.toFixed(0)} nm). You should have picked ${(target/tilt(angle)).toFixed(0)} nm.`:`${score}% match (you chose ${mine.toFixed(0)} nm). You should have picked ${target.toFixed(0)} nm.`;
+  if(angle)drawSpectrum(+slider.value,angle);
+  const mean=(scores.reduce((a,b)=>a+b,0)/scores.length).toFixed(1);
+  if(score<PASS){phase="over";offer("Restart level");msg.textContent=`${detail} You were caught. Game over. Mean: ${mean}%.`;return}
+  const mood=score>=MEAN?"He saw nothing.":"The King suspects you...";
+  const avg=scores.reduce((a,b)=>a+b,0)/scores.length;
+  if(scores.length===ROUNDS&&avg<MEAN){phase="over";offer("Restart level");msg.textContent=`${detail} Your mean is ${avg.toFixed(1)}%, below ${MEAN}%. The King suspects you. Game over.`;return}
+  phase="walk";round=scores.length;
+  if(round===ROUNDS)[523,659,784,1047].forEach((f,i)=>tone(f,f,.3,"triangle",.16,i*.14)); // victory
+  msg.textContent=`${detail} ${mood} ${round===ROUNDS?"Something is shining behind the wall at the end of the path...":"Walk to the next gate (WASD or arrows)."}`;
+}
+function offer(){$("diff").disabled=false} // the Restart button does the rest
+btn.onclick=()=>{
+  ({pass:PASS,mean:MEAN,tilted:TILTED}=LEVELS[$("diff").value]);$("diff").disabled=true;angle=0;
+  dressCol=null;
+  audio();
+  btn.hidden=true;btn.blur();closeVideo();hits=0;bounceT=0;round=0;scores=[];px=60;py=360;keys.clear();phase="walk";
+  msg.textContent="Walk to the first gate with W, A, S, D or the arrows.";
+};
+function move(dt){
+  const dx=keys.has("d")-keys.has("a"),dy=keys.has("s")-keys.has("w");
+  if(!dx&&!dy)return false;
+  const v=220*dt/Math.hypot(dx,dy),limit=round<ROUNDS?gateX(round):WALL-25;
+  px=Math.min(limit,Math.max(40,px+dx*v));py=Math.min(410,Math.max(300,py+dy*v));
+  if(round<ROUNDS){if(px>=gateX(round)-12&&py>325&&py<385){px=gateX(round);startRound()}}
+  else if(px>=WALL-25)hitWall();
+  return true;
+}
+
+/* ---------- drawing ---------- */
+const cv=$("scene"),x=cv.getContext("2d");
+function shape(pts,fill){x.beginPath();pts.forEach((p,i)=>x[i?"lineTo":"moveTo"](...p));x.closePath();x.fillStyle=fill;x.fill()}
+function disc(cx,cy,r,fill){x.beginPath();x.arc(cx,cy,r,0,7);x.fillStyle=fill;x.fill()}
+function oval(cx,cy,rx,ry,fill){x.beginPath();x.ellipse(cx,cy,rx,ry,0,0,7);x.fillStyle=fill;x.fill()}
+function line(pts,col,w){x.beginPath();pts.forEach((p,i)=>x[i?"lineTo":"moveTo"](...p));x.strokeStyle=col;x.lineWidth=w;x.lineCap="round";x.stroke()}
+function arrow(cx,cy,ang,len,col){
+  const ux=Math.cos(ang),uy=Math.sin(ang),tx=cx+ux*len/2,ty=cy+uy*len/2;
+  line([[cx-ux*len/2,cy-uy*len/2],[tx,ty]],col,3);
+  shape([[tx+ux*6,ty+uy*6],[tx-uy*5,ty+ux*5],[tx+uy*5,ty-ux*5]],col);
+}
+const flowers=Array.from({length:90},(_,i)=>({x:(i*137.5)%960,y:200+(i*73.3)%290,c:["#f4d35e","#f7f7f2","#c77dff","#ff8c61"][i%4]}))
+  .filter(f=>f.y<330||f.y>440);
+
+function garden(){
+  const sky=x.createLinearGradient(0,0,0,220);sky.addColorStop(0,"#8ecae6");sky.addColorStop(1,"#d9f0e3");
+  x.fillStyle=sky;x.fillRect(0,0,960,500);
+  for(let i=0;i<14;i++)disc(i*75,205+(i%3)*8,52,i%2?"#3f7d4e":"#4f9460");
+  x.fillStyle="#6aab5b";x.fillRect(0,215,960,285);
+  x.fillStyle="#d8c39a";x.fillRect(0,372,960,62);
+  for(let i=0;i<40;i++)oval(i*26+8,385+(i*17)%40,7,3,"#bfa77c");
+  for(const f of flowers){disc(f.x,f.y,4,f.c);disc(f.x,f.y,1.5,"#7a4b00")}
+  // five gates
+  for(let i=0;i<ROUNDS;i++){
+    const gx=170+i*150,done=i<scores.length&&scores[i]>=PASS,col=done?gateCols[i]:"#2f5d38";
+    x.beginPath();x.arc(gx,330,34,Math.PI,0);x.strokeStyle=col;x.lineWidth=9;x.stroke();
+    line([[gx-34,330],[gx-34,378]],col,9);line([[gx+34,330],[gx+34,378]],col,9);
+    disc(gx,294,12,done?"#e9c46a":"#fff");x.fillStyle="#222";x.font="bold 14px system-ui";x.textAlign="center";x.fillText(done?scores[i]+"":i+1,gx,299);
+  }
+}
+
+/* Princess Spin: small figurine style */
+function princess(px,py,bob){
+  x.save();x.translate(px,py+bob);
+  oval(0,60,36,7,"#0003");
+  const HAIR="#f6cf4f",SKIN="#ffd9b8",PINK=dressCol||"#f48fb1",DARK=dressCol?"#0004":"#e5729b";
+  // shoulder-length hair behind the head
+  oval(0,-30,30,30,HAIR);oval(-24,-12,11,13,HAIR);oval(24,-12,11,13,HAIR);
+  // bell-shaped dress
+  x.beginPath();x.moveTo(-13,-8);x.bezierCurveTo(-18,18,-44,34,-38,54);x.quadraticCurveTo(0,68,38,54);
+  x.bezierCurveTo(44,34,18,18,13,-8);x.closePath();x.fillStyle=PINK;x.fill();
+  line([[-24,48],[-9,20]],DARK,2);line([[24,48],[9,20]],DARK,2);
+  line([[-12,-2],[-24,18]],PINK,9);line([[12,-2],[24,18]],PINK,9);
+  disc(-25,21,5,SKIN);disc(25,21,5,SKIN);
+  oval(0,-31,22,23,SKIN);
+  // fringe
+  x.beginPath();x.moveTo(-23,-31);x.bezierCurveTo(-24,-62,24,-62,23,-31);
+  x.bezierCurveTo(14,-34,6,-40,3,-48);x.bezierCurveTo(-2,-39,-12,-33,-23,-31);x.fillStyle=HAIR;x.fill();
+  disc(-8,-28,2.8,"#3a2417");disc(8,-28,2.8,"#3a2417");
+  oval(-13,-21,4,2.5,"#f5a3a3");oval(13,-21,4,2.5,"#f5a3a3");
+  x.beginPath();x.arc(0,-22,5,.25,Math.PI-.25);x.strokeStyle="#a8483c";x.lineWidth=2;x.stroke();
+  // gold crown whose points are spin arrows
+  line([[-13,-54],[13,-54]],"#f2b705",7);
+  arrow(0,-65,-Math.PI/2,15,"#f2b705");arrow(-13,-62,-2.0,11,"#f2b705");arrow(13,-62,-1.14,11,"#f2b705");
+  x.restore();
+}
+
+/* Stone statue of King Skyrmion: a face inside a Néel skyrmion ring of arrows */
+function statue(mood,cx=780,cy=121,k=1){ // King Skyrmion: our own crowned reptile with spin-arrow back spikes
+  x.save();x.translate(cx,cy);x.scale(k,k);
+  if(k<1&&cx<px)x.scale(-1,1); // always face the princess
+  // body: green (sees nothing), dark red (suspects), bright red (caught)
+  const [body,dark,belly]=mood==="caught"?["#e60000","#8a0000","#ff9a76"]:mood==="very"?["#a9434a","#6d232c","#d9a08a"]:["#4f9e48","#2e6a32","#e2d67a"];
+  const spike="#f08a24",red=mood==="caught",eye="#20070a";
+  if(k===1){shape([[-62,92],[62,92],[78,150],[-78,150]],"#7d8486");x.fillStyle="#5f6668";x.fillRect(-84,150,168,14)}
+  // big back spikes, each shaped like an arrow head (a spin pointing outwards)
+  [[10,-70,-1.0,30],[29,-44,-.45,32],[40,-9,-.75,30],[57,19,-.3,32],[88,54,-1.15,24],[106,40,-.5,22]]
+    .forEach(([ax,ay,ang,len])=>{const c=Math.cos(ang),n=Math.sin(ang),w=len*.42;
+      shape([[ax+n*w,ay-c*w],[ax+c*len,ay+n*len],[ax-n*w,ay+c*w],[ax-c*6,ay-n*6]],spike)});
+  shape([[20,44],[68,58],[92,54],[110,30],[112,62],[92,88],[40,94]],body);       // tail
+  oval(8,38,54,56,body);oval(-10,46,30,42,belly);                                // trunk and belly
+  for(const y of[26,44,62])line([[-33,y],[12,y]],"#0002",3);
+  for(const [lx,ly] of[[-30,84],[32,86]]){                                        // feet and claws
+    oval(lx,ly,26,13,dark);for(const d of[-18,-6,6])shape([[lx+d-4,ly+7],[lx+d+4,ly+7],[lx+d-3,ly+16]],"#ffd23f");
+  }
+  line([[-22,20],[-48,34],[-58,26]],dark,15);                                     // arm
+  for(const d of[-6,3,12])shape([[-58,22+d],[-58,30+d],[-72,25+d]],"#ffd23f");
+  disc(-14,-34,46,body);                                                          // head
+  oval(-44,-12,44,27,body);                                                       // snout
+  disc(-72,-22,3.5,dark);disc(-58,-25,3.5,dark);                                  // nostrils
+  shape([[-48,-86],[-44,-116],[-29,-98],[-16,-122],[-3,-98],[12,-116],[16,-86]],"#e2b62c");
+  disc(-16,-96,6,"#4cc9c0");
+  const E=[[-34,-48],[0,-48]];
+  if(mood==="calm")for(const [ex,ey] of E)line([[ex-10,ey],[ex+10,ey]],eye,5);
+  else{
+    const narrow={idle:9,little:6,very:4,caught:10}[mood];
+    for(const [ex,ey] of E){oval(ex,ey,12,narrow,red?"#ffd60a":"#f6f4e8");disc(ex-4,ey,Math.min(5,narrow),eye)}
+    const d={idle:4,little:9,very:12,caught:15}[mood];                            // brows: more slanted as he gets angrier
+    line([[-48,-64-d/2],[-24,-60+d/2]],eye,7);line([[14,-64-d/2],[-10,-60+d/2]],eye,7);
+  }
+  if(red){ // roaring
+    shape([[-86,-8],[-20,-4],[-30,24],[-70,22]],"#3b0a0f");
+    for(const t of[-78,-62,-46,-32]){shape([[t-6,-8],[t+6,-7],[t,4]],"#fff")}
+    for(const t of[-64,-48]){shape([[t-6,22],[t+6,23],[t,12]],"#fff")}
+  }else{   // closed mouth, never a smile
+    line([[-84,-6],[-52,-2],[-20,mood==="very"?2:-2]],eye,5);
+    for(const t of[-70,-48])shape([[t-5,-3],[t+5,-2],[t,8]],"#fff");
+  }
+  x.restore();
+}
+
+// angled gates: the King swings from straight above (0 deg) to his viewing angle, leaving his path behind
+const R=240;
+function kingPath(now){
+  const e=Math.min(1,(now-kingT)/1500),th=angle*(1-(1-e)**3)*Math.PI/180;
+  const side=px<480?1:-1,oy=330;
+  const at=(r,t)=>[px+side*r*Math.sin(t),oy-r*Math.cos(t)];
+  const path=(r)=>Array.from({length:31},(_,i)=>at(r,th*i/30));
+  x.save();
+  x.setLineDash([4,6]);line([[px,oy],at(R,0)],"#14211f",2);          // straight on
+  x.setLineDash([10,8]);line(path(R),"#7a0c12",4);                    // where the King has been
+  line([[px,oy],at(R,th)],"#7a0c12",3);                               // his line of sight
+  x.setLineDash([]);line(path(100),"#14211f",2);
+  x.fillStyle="#14211f";x.textAlign="center";x.font="bold 20px system-ui";x.fillText(`${Math.round(th*180/Math.PI)}°`,...at(128,th/2));
+  x.restore();
+  return at(R,th);
+}
+function banner(){
+  x.fillStyle="#14211fee";x.fillRect(215,436,530,58);x.textAlign="center";x.fillStyle="#fff";
+  x.font="bold 18px system-ui";x.fillText(`He looks at you from ${angle}°!`,480,460);
+  x.font="15px system-ui";x.fillText(`He sees your peak × ${tilt(angle).toFixed(2)}, so aim longer.`,480,483);
+}
+/* ---------- easter egg: quantum tunnelling through the garden wall ----------
+   Spin is treated as an electron (game assumption). Rectangular barrier, E < V0:
+   T = 1 / (1 + V0^2 sinh^2(k a) / (4 E (V0 - E))),  k = sqrt(2 m (V0 - E)) / hbar        */
+const E_EV=1,V0_EV=2,A_NM=.3,ME=9.1093837e-31,HBAR=1.054571817e-34,QE=1.602176634e-19;
+function transmission(E=E_EV,V0=V0_EV,a=A_NM){
+  const k=Math.sqrt(2*ME*(V0-E)*QE)/HBAR,sh=Math.sinh(k*a*1e-9);
+  return 1/(1+V0*V0*sh*sh/(4*E*(V0-E)));
+}
+const WALL=876,CHEST=720;
+let hits=0,bounceT=0,chance=Math.random;
+function hitWall(){
+  hits++;const T=transmission(),pct=(100*T).toFixed(0);
+  if(chance()<T){
+    phase="room";px=90;py=380;keys.clear();
+    [392,587,880,1175].forEach((f,i)=>tone(f,f*1.5,.35,"sine",.14,i*.09));
+    msg.textContent=`You tunnelled through the wall on try ${hits}! (chance per try: ${pct}%) A hidden room... walk to the chest, then press Space or click it.`;
+  }else{
+    bounceT=.3;tone(150,55,.25,"square",.2);
+    msg.textContent=`Reflected! Try ${hits}. You are an electron with E = ${E_EV} eV; the wall is V₀ = ${V0_EV} eV high and ${A_NM} nm thick, so you tunnel with probability ${pct}%. Hit it again.`;
+  }
+}
+const nearChest=()=>Math.abs(px-CHEST)<95&&py>300;
+function openChest(){
+  if(phase!=="room"||!nearChest())return;
+  phase="video";keys.clear();
+  const v=$("video");
+  const url="https://youtu.be/QDia3e12czc";
+  const button=`<a class="play" href="${url}" target="_blank" rel="noopener">&#9654; Play the treasure video on YouTube</a>`;
+  // YouTube refuses to play inside a page opened from disk, so open it in its own tab there
+  if(location.protocol.startsWith("http"))v.innerHTML=`<iframe src="https://www.youtube-nocookie.com/embed/QDia3e12czc?autoplay=1" title="The treasure" allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>${button}`;
+  else{v.innerHTML=button;window.open(url,"_blank","noopener")}
+  v.hidden=false;cv.style.display="none";
+  msg.textContent="You opened the treasure chest!";
+}
+function closeVideo(){$("video").innerHTML="";$("video").hidden=true;cv.style.display=""}
+function room(dt){
+  const dx=keys.has("d")-keys.has("a"),dy=keys.has("s")-keys.has("w");
+  if(dx||dy){const v=220*dt/Math.hypot(dx,dy);px=Math.min(900,Math.max(60,px+dx*v));py=Math.min(410,Math.max(300,py+dy*v))}
+  x.fillStyle="#2b2140";x.fillRect(0,0,960,500);
+  x.fillStyle="#3b2f55";for(let r=0;r<12;r++)for(let c=-1;c<13;c++)x.fillRect(c*80+(r%2)*40+2,r*30+2,76,26);
+  x.fillStyle="#7a5a3a";x.fillRect(0,330,960,170);
+  for(let i=0;i<=960;i+=96)line([[i,330],[i,500]],"#62462c",3);
+  const open=phase==="video";
+  oval(CHEST,392,80,10,"#0005");
+  x.fillStyle="#8a4b1f";x.fillRect(CHEST-65,325,130,65);
+  shape(open?[[CHEST-65,325],[CHEST-55,265],[CHEST+55,265],[CHEST+65,325]]:[[CHEST-65,325],[CHEST-58,298],[CHEST+58,298],[CHEST+65,325]],"#a35c28");
+  x.fillStyle="#e9c46a";x.fillRect(CHEST-65,322,130,7);x.fillRect(CHEST-44,325,9,65);x.fillRect(CHEST+35,325,9,65);x.fillRect(CHEST-10,318,20,24);
+  disc(CHEST,330,3,"#5a3a10");
+  princess(px,py,dx||dy?Math.sin(performance.now()/80)*4:0);
+  if(nearChest()){x.fillStyle="#14211fee";x.fillRect(CHEST-140,215,280,36);x.fillStyle="#fff";x.textAlign="center";x.font="bold 17px system-ui";x.fillText("Space or click to open",CHEST,239)}
+}
+function glint(){ // something shines behind the wall once the five gates are passed
+  const t=performance.now()/1000,cx=935,cy=355,p=.5+.5*Math.sin(t*4);
+  const g=x.createRadialGradient(cx,cy,2,cx,cy,30+12*p);
+  g.addColorStop(0,"#fffbe0");g.addColorStop(.35,"#ffd84ccc");g.addColorStop(1,"#ffd84c00");
+  x.fillStyle=g;x.fillRect(cx-45,cy-45,90,90);
+  for(const [ox,oy,r,ph] of[[0,0,22,0],[-6,-34,9,2],[8,30,11,4]]){
+    const k=r*(.45+.55*Math.abs(Math.sin(t*3+ph))),q=k*.18,X=cx+ox,Y=cy+oy;
+    shape([[X,Y-k],[X+q,Y-q],[X+k,Y],[X+q,Y+q],[X,Y+k],[X-q,Y+q],[X-k,Y],[X-q,Y-q]],"#fff");
+  }
+}
+function wall(){
+  if(scores.length===ROUNDS&&phase==="walk")glint();
+  x.fillStyle="#8d8f94";x.fillRect(WALL,255,34,185);
+  for(let y=255,r=0;y<440;y+=23,r++){line([[WALL,y],[WALL+34,y]],"#5f6167",2);line([[WALL+(r%2?11:23),y],[WALL+(r%2?11:23),Math.min(440,y+23)]],"#5f6167",2)}
+  if(scores.length===ROUNDS&&phase==="walk"){x.fillStyle="#14211fdd";x.fillRect(812,448,140,32);x.fillStyle="#fff";x.textAlign="center";x.font="13px system-ui";x.fillText("V₀ = 2 eV, 0.3 nm",882,469)}
+}
+cv.addEventListener("click",e=>{
+  const r=cv.getBoundingClientRect(),cx=(e.clientX-r.left)*960/r.width,cy=(e.clientY-r.top)*500/r.height;
+  if(Math.abs(cx-CHEST)<75&&cy>260&&cy<400)openChest();
+});
+function draw(now){
+  const dt=Math.min(.05,(now-last)/1000||0);last=now;
+  if(phase==="room"||phase==="video"){if(phase==="room")room(dt);requestAnimationFrame(draw);return}
+  garden();wall();
+  let moving=false;
+  if(bounceT>0){bounceT-=dt;px-=420*dt}else moving=phase==="walk"&&move(dt);
+  const answered=scores.length>0&&phase!=="show"&&phase!=="play";
+  const failed=phase==="over";
+  const mood=!answered?"idle":failed||score<PASS?"caught":score<MEAN?"very":"calm";
+  const left=(phase==="show"?SHOW:PLAY)-(now-t0)/1000;
+  if(angle){const [kx,ky]=kingPath(now);statue(mood,kx,ky,.65)}else statue(mood);
+  princess(px,py,moving?Math.sin(now/80)*4:0);
+  if(angle&&(phase==="show"||phase==="play"))banner();
+
+  // colour panels
+  const panel=(px,label,col,text,top=20)=>{x.fillStyle="#14211fdd";x.fillRect(px,top,150,130);x.fillStyle=col;x.fillRect(px+10,top+28,130,92);
+    x.fillStyle="#fff";x.font="bold 15px system-ui";x.textAlign="center";x.fillText(label,px+75,top+20);
+    if(text){x.font="bold 36px system-ui";x.fillText(text,px+75,top+87)}};
+  const targetCol=phase==="show"||answered;
+  panel(20,"He must see",targetCol?colour(thicknessFor(target)):"#333d3b",targetCol?"":"?",95); // below the timer
+  // on losing, or after gate 5: the verdict, on the screen
+  if((phase==="over"||scores.length===ROUNDS)&&phase!=="show"&&phase!=="play"){
+    const avg=scores.reduce((a,b)=>a+b,0)/scores.length,passed=phase!=="over";
+    x.fillStyle=passed?"#1f7a3a":"#8f141c";x.fillRect(230,420,500,74);x.fillStyle="#fff";x.textAlign="center";
+    x.font="bold 30px system-ui";x.fillText(passed?"YOU WIN!":"GAME OVER",480,452);
+    x.font="18px system-ui";x.fillText(score<PASS?`Caught at gate ${scores.length}: ${score}% (needed ${PASS}%)`:`Mean: ${avg.toFixed(1)}% (needed ${MEAN}%)`,480,480);
+  }
+  if(phase==="show"||phase==="play"){
+    x.fillStyle="#14211fdd";x.fillRect(20,20,190,62);x.fillStyle="#fff";x.font="bold 17px system-ui";x.textAlign="left";
+    x.fillText(`${phase==="show"?"Memorise":"Match it!"}  ${Math.max(0,left).toFixed(1)} s`,32,45);
+    x.fillStyle="#e9c46a";x.fillRect(32,58,166*Math.max(0,left/(phase==="show"?SHOW:PLAY)),10);
+    if(phase==="play"&&left>PLAY-1){x.fillStyle="#2bb24c";x.fillRect(280,angle?350:200,400,80);x.fillStyle="#fff";x.textAlign="center";x.font="bold 40px system-ui";x.fillText("GO! Move the slider",480,angle?404:254)}
+    if(phase==="play"&&left>0)tick(now,left);
+    if(left<=0){
+      if(phase==="show"){phase="play";t0=now;lastTick=now+50;whistle();slider.disabled=false;slider.focus();msg.textContent="Set your Bragg peak to the wavelength of the colour you saw."}
+      else lock();
+    }
+  }
+  requestAnimationFrame(draw);
+}
+
+/* live spectrum of the cloak */
+const sc=$("spec"),s=sc.getContext("2d");
+function drawSpectrum(d1,deg=0){
+  s.fillStyle="#0e1716";s.fillRect(0,0,460,190);
+  // the graph stops a little beyond the slider (wider on Hard: an angle moves the peak to blue)
+  const wide=TILTED==="always"||angle;
+  const lo=wide?390:430,up=wide?690:660;
+  const X=l=>40+(l-lo)/(up-lo)*405,Y=R=>160-R*135;
+  s.strokeStyle="#8aa09a";s.lineWidth=1;s.strokeRect(40,25,405,135);
+  s.fillStyle="#cfe0da";s.font="12px system-ui";s.textAlign="center";
+  for(let l=Math.ceil(lo/50)*50;l<=up;l+=50)s.fillText(l,X(l),175);
+  s.fillText("wavelength (nm)",242,188);s.textAlign="right";s.fillText("100%",36,29);s.fillText("0",36,163);
+  s.textAlign="left";s.fillText(deg?`What the King saw at ${deg}°: peak ${(bragg(d1)*tilt(deg)).toFixed(0)} nm`:`Bragg peak: ${bragg(d1).toFixed(0)} nm`,40,16);
+  const hint=s.createLinearGradient(40,0,445,0);
+  hint.addColorStop(0,"#2f5bff");hint.addColorStop(.22,"#2f5bff00");hint.addColorStop(.78,"#ff2a2a00");hint.addColorStop(1,"#ff2a2a");
+  s.fillStyle=hint;s.fillRect(40,150,405,10);
+  s.strokeStyle="#ffffff";s.lineWidth=2;s.beginPath();
+  for(let l=lo;l<=up;l+=2)s[l>lo?"lineTo":"moveTo"](X(l),Y(reflectance(l,d1,deg)));
+  s.stroke();
+}
+
+$("mute").onclick=e=>{audio();muted=!muted;e.target.textContent=muted?"Sound: off":"Sound: on";e.target.setAttribute("aria-pressed",muted);e.target.blur()};
+updateDress();
+msg.textContent="King Skyrmion shows a colour for 3 s; then you have 5 s to set your Bragg peak to its wavelength.";
+// Restart at any time: back to the start of the level, where the difficulty can be changed
+const intro=msg.textContent;
+$("restart").onclick=e=>{
+  e.target.blur();keys.clear();
+  closeVideo();hits=0;bounceT=0;phase="idle";round=0;scores=[];angle=0;dressCol=null;px=60;py=360;
+  slider.disabled=true;slider.value=82;prevD=82;updateDress();
+  $("diff").disabled=false;btn.textContent="Start";btn.hidden=false;
+  msg.textContent=intro;
+};
+requestAnimationFrame(draw);
+</script></body></html>
